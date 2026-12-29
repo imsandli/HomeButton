@@ -1,0 +1,40 @@
+# Example layout for the buttonplus_panel integration: one large display, two bars.
+# Any text may be a Home Assistant template; when its result changes, only that value is sent.
+# x/y are distances inward from the edge or corner that `align` names (always positive).
+# Fonts: montserrat 14/16/18/24/28, 7segment 24/64. Colours "#RRGGBB".
+# Icons: mdi_<name>_<size>, name as in Home Assistant with underscores (mdi_trash_can_48).
+
+global:
+  brightness: {main: 70, bars: 60}
+  home_after_s: 60            # back to the first page after this long without a key press
+  main:
+    bg: "#000000"
+    widgets:
+      - {id: dots, type: page_dots, align: bottom_mid, y: 3}
+  buttons:
+    main_l: {short: {local: page_prev}}
+    main_r: {short: {local: page_next}}
+
+pages:
+  - id: start
+    name: Start
+    main:
+      widgets:
+        - {id: clock, type: clock, fmt: "%H:%M", align: top_mid, y: 2, font: montserrat, size: 28}
+        - {id: line, type: divider, align: top_mid, y: 58, w: 308}
+        - {id: out_t, type: label, align: top_left, x: 6, y: 66, size: 14, color: "#A6A6A6", text: Outside}
+        - {id: out, type: label, align: top_left, x: 6, y: 84, size: 24, color: "#FFFFFF",
+           text: "{{ states('sensor.outdoor_temperature') | float(0) | round(1) }}°"}
+        - {id: sun, type: icon, align: top_right, x: 6, y: 66, icon_color: "#FFC800",
+           icon: "mdi_weather_{{ 'sunny' if is_state('sun.sun', 'above_horizon') else 'night' }}_48"}
+    bars:
+      bar1_l: {icon: mdi_lightbulb_48, sub: Light, label: "{{ 'On' if is_state('light.hall', 'on') else 'Off' }}"}
+      bar1_r: {icon: mdi_garage_variant_48, sub: Garage, label: "{{ 'Open' if is_state('cover.garage', 'open') else 'Closed' }}"}
+      bar2_l: {icon: mdi_lock_48, sub: Door, label: "{{ 'Locked' if is_state('lock.front_door', 'locked') else 'Open' }}"}
+      bar2_r: {icon: mdi_thermometer_48, sub: Inside, label: "{{ states('sensor.indoor_temperature') }}°"}
+
+# LED number -> template returning "#RRGGBB" (empty = off). Per bar: left front, left back,
+# right front, right back; bar 1 = 0–3, bar 2 = 4–7.
+leds_dynamic:
+  1: "{{ '#FF8000' if is_state('binary_sensor.bins_due', 'on') else '' }}"
+  5: "{{ '#FF0000' if is_state('binary_sensor.side_door', 'on') else '' }}"

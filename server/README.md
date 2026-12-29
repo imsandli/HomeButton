@@ -1,0 +1,123 @@
+# Home Assistant server for the panel (`buttonplus_panel`)
+
+This fork runs a Button+ V1 panel (ESP32-S3, no PSRAM) without HomeButton Studio. A small Home
+Assistant integration takes Studio's place: it holds the layout as a YAML file, renders the
+templates in it and sends the panel only the values that change. MQTT is not used.
+
+`server/buttonplus_panel/` is a copy of that integration. It is developed inside a Home
+Assistant installation; `tools/sync_server.sh <config folder>` refreshes the copy.
+
+## What the fork changes in the firmware
+
+- Fonts with Latin-1 characters, dashes, quotes, arrows and maths symbols.
+- A watchdog that restarts the panel when the network or the server stays away, and a health
+  report every minute (reset reason, uptime, free heap, RSSI, visible page).
+- Screenshots of all displays, sent to the server on request.
+- Direct LED control (`ui.leds`) next to the per-page LED settings.
+- Split layout: every page is stored in flash and only the visible page is kept in memory, so
+  the memory used no longer grows with the number of pages.
+- Return to the first page after a time without a key press (`global.home_after_s`).
+- `wss://` and `https://` with certificate verification, for a server behind a TLS proxy.
+- Dual boot next to the vendor firmware, see below.
+
+## Install
+
+1. Copy `server/buttonplus_panel/` to `<config>/custom_components/buttonplus_panel/`.
+2. Put a layout file into the config folder, for example `buttonplus/panel.yaml`
+   (start from `server/example-layout.yaml`).
+3. Add to `configuration.yaml` and restart Home Assistant:
+
+   ```yaml
+   buttonplus_panel:
+     ota_base_url: https://ha.example.org   # only for firmware updates, as the panel reaches it
+     panels:
+       - name: hall
+         mac: aabbccddeeff                  # the panel's MAC, without colons
+         layout: buttonplus/panel.yaml
+   ```
+
+4. The integration creates a token per panel in `<config>/.storage/buttonplus_panel`. Give the
+   panel its WiFi, the server address and that token once, as one JSON line over USB serial
+   (115200 baud):
+
+   ```json
+   {"cmd": "provision", "ssid": "…", "pass": "…", "name": "hall", "ws_url": "wss://ha.example.org/api/buttonplus_panel/ws", "ws_token": "…"}
+   ```
+
+   Use `ws://<host>:8123/…` when the panel reaches Home Assistant directly.
+
+The panel connects to `/api/buttonplus_panel/ws` and identifies itself with MAC and token. That
+endpoint and the firmware download need no Home Assistant login; the token is the only check.
+
+## Layout file
+
+`global` holds what every page shares, `pages` the pages, `leds_dynamic` the LEDs. A page has
+`main.widgets` for the large display and `bars` for the small displays (`bar1_l`, `bar1_r`,
+`bar2_l`, …), each with `icon`, `sub` (small line) and `label` (large line).
+
+- Widgets: `label`, `clock`, `icon`, `divider`, `bar_graph`, `page_dots`. Every widget needs an
+  `id`; at most 48 widgets per page including the global ones.
+- Any text may be a template. The server watches the entities in it and sends a patch when the
+  result changes. A template for `bars`, `draw`, `x_labels` or `y_labels` must return JSON.
+- `x`/`y` are distances inward from the edge or corner named by `align`, always positive.
+- `bar_graph` values must be between 0 and 1, and `y_labels` is `[bottom, top]`.
+- Icons are Material Design Icons from Home Assistant's own set, rasterised by the server and
+  cached on the panel: `mdi_<name>_<size>`.
+- LEDs: four per bar (left front, left back, right front, right back), bar 1 is 0–3, bar 2 is
+  4–7. A V1 display has no LEDs of its own. An empty template result switches the LED off.
+
+After editing, call the service `buttonplus_panel.reload`. A layout with an error is refused and
+the previous one stays; the error is shown in the `layout_error` attribute of the sensor.
+
+## What Home Assistant gets
+
+- Event `buttonplus_panel_button` for every key press, with `panel`, `slot` (`main_l`, `bar1_r`,
+  …), `gesture` and `page`.
+- `sensor.buttonplus_<name>`: `connected` or `disconnected`, with the health report as
+  attributes.
+
+| Service | Does |
+|---|---|
+| `reload` | reads the layout files again and sends them |
+| `page` | shows the page with the given id |
+| `screenshot` | saves all displays as `buttonplus/shots/<panel>.png` |
+| `export` | writes the layout with current values and its icons to `buttonplus/export/<panel>/` for the simulator |
+| `restart` | restarts the panel |
+| `ota` | sends a firmware image from `buttonplus/firmware/` for download |
+| `boot_original` | dual boot: starts the vendor firmware again |
+
+## Looking at a layout without the panel
+
+`tools/simulate.py` renders an export with the firmware's real UI code, built for the host
+(`sim/`), and reports how much memory each page needs. Set `HA_CONFIG` to the Home Assistant
+config folder and `PANEL` to the panel's name. `tools/fake_panel.py` stands in for a panel to test the server, and
+`tools/test_server_core.py` tests the layout code without Home Assistant.
+
+## Dual boot next to the vendor firmware (V1, 16 MB flash)
+
+The vendor firmware stays in `app0` with its settings; this firmware lives in `app1` and `app2`
+and keeps its own settings and files in flash that the vendor leaves unused
+(`firmware/partitions_v1_dual.csv`). The vendor bootloader is kept.
+
+- Read the whole flash first and keep the backup.
+- `tools/make_flash_package.py <dir>` collects the three files for the first flash: partition
+  table (0x8000), boot selector (0xa000) and firmware (0x210000).
+- Back to the vendor firmware: service `boot_original`, hold the CONFIG button for 10 s, or erase
+  the boot selector (`esptool erase-region 0xa000 0x2000`).
+- Back to this firmware: write the boot selector file to 0xa000 again over USB.
+- Do not run a firmware update from the vendor's web page while both are installed: it writes
+  into `app1`.
+
+## Firmware updates over the network
+
+The service `ota` makes the panel download the image from `ota_base_url`, check its SHA-256 and
+restart into its other slot (`app1`/`app2`, never `app0`). The panel closes its server
+connection for the download, because two TLS connections do not fit into the memory of a V1
+board. A failed download leaves the running firmware in place. With a weak WiFi signal the
+download can stall; check `rssi` on the sensor first.
+
+## Tested on
+
+One Button+ V1 base with a V1 display and two bars: boot from `app1`, `wss://` through a TLS
+proxy, five pages, screenshots, LEDs, switching to the vendor firmware and back, and an update
+over the network. Not tested: V2 boards, a third bar, Ethernet.

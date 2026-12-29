@@ -1,5 +1,9 @@
 # HomeButton & HomeButton Studio
 
+> **Fork note.** This fork runs a Button+ V1 panel from a Home Assistant
+> integration instead of HomeButton Studio, with dual boot next to the vendor firmware.
+> See [server/README.md](server/README.md).
+
 Open-source alternative firmware (`HomeButton`) and **Home Assistant Add-on** (`HomeButton Studio`) for [Button+™](https://button.plus) devices.
 
 ## Features

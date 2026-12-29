@@ -1,0 +1,33 @@
+reload:
+  name: Reload layouts
+  description: Reads the layout files again and sends them to the connected panels.
+screenshot:
+  name: Screenshot
+  description: Makes the panel redraw all displays and saves them as buttonplus/shots/<panel>.png.
+  fields:
+    panel: {name: Panel, required: true, example: hall, selector: {text: {}}}
+export:
+  name: Export layout
+  description: Writes the layout with its current values and its icons to buttonplus/export/<panel>/ (for the simulator).
+  fields:
+    panel: {name: Panel, required: true, example: hall, selector: {text: {}}}
+page:
+  name: Show page
+  fields:
+    panel: {name: Panel, required: true, example: hall, selector: {text: {}}}
+    page: {name: Page, description: id of the page in the layout, required: true, selector: {text: {}}}
+restart:
+  name: Restart panel
+  fields:
+    panel: {name: Panel, required: true, example: hall, selector: {text: {}}}
+boot_original:
+  name: Start vendor firmware
+  description: The panel starts the vendor's original firmware again. The way back to this firmware needs USB.
+  fields:
+    panel: {name: Panel, required: true, example: hall, selector: {text: {}}}
+ota:
+  name: Update firmware
+  description: Sends the panel an image from buttonplus/firmware/ to download.
+  fields:
+    panel: {name: Panel, required: true, example: hall, selector: {text: {}}}
+    file: {name: File, required: true, example: homebutton.bin, selector: {text: {}}}

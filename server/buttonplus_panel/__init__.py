@@ -1,0 +1,542 @@
+"""Button+ Panel: server for a Button+ running the HomeButton firmware fork.
+
+The panel connects by WebSocket to /api/buttonplus_panel/ws and identifies itself with MAC and
+token. It receives its layout (ui.config) and afterwards only changed values (ui.patch). The
+layout is a YAML file in the config folder; any text may be a template (layout.py).
+
+    buttonplus_panel:
+      ota_base_url: https://ha.example.org       # only for firmware updates
+      panels:
+        - name: hall
+          mac: aabbccddeeff
+          layout: buttonplus/panel.yaml
+
+Key press → event `buttonplus_panel_button` (panel, slot, gesture, page).
+State → sensor.buttonplus_<name> (connected/disconnected, reset reason, memory …).
+Services: reload, screenshot, export, page, restart, boot_original, ota. The token is kept in
+.storage/buttonplus_panel.
+
+Documentation: server/README.md
+"""
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import hmac
+import json
+import logging
+from pathlib import Path
+import re
+import secrets
+import time
+from typing import Any
+
+from aiohttp import WSMsgType, web
+import voluptuous as vol
+
+from homeassistant.components.http import HomeAssistantView
+from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse, callback
+from homeassistant.exceptions import HomeAssistantError, TemplateError
+from homeassistant.helpers import config_validation as cv, discovery
+from homeassistant.helpers.dispatcher import async_dispatcher_send
+from homeassistant.helpers.event import TrackTemplate, async_track_template_result
+from homeassistant.helpers.storage import Store
+from homeassistant.helpers.template import Template
+from homeassistant.util.yaml import load_yaml
+
+from . import icons
+from .layout import Layout, LayoutError, Slot
+from .screenshot import Screenshot
+
+DOMAIN = "buttonplus_panel"
+DOMAIN_ICONS = "buttonplus_panel_icons"  # rasterised icons, for all panels
+EVENT_BUTTON = "buttonplus_panel_button"
+SIGNAL_UPDATE = "buttonplus_panel_update_{}"
+DEFAULT_TZ = "CET-1CEST,M3.5.0,M10.5.0/3"  # the firmware wants the POSIX notation
+HELLO_TIMEOUT = 10
+PATCH_DEBOUNCE = 0.2
+WELCOME_EVERY = 6 * 3600  # resets the panel's clock
+SCREENSHOT_TIMEOUT = 20
+MAX_MESSAGE = 512 * 1024
+MAC = re.compile(r"^[0-9a-f]{12}$")
+_LOGGER = logging.getLogger(__name__)
+
+PANEL_SCHEMA = vol.Schema(
+    {
+        vol.Required("name"): cv.slug,
+        vol.Required("mac"): vol.All(cv.string, vol.Lower, lambda m: m.replace(":", ""), cv.matches_regex(MAC.pattern)),
+        vol.Required("layout"): cv.string,
+    }
+)
+CONFIG_SCHEMA = vol.Schema(
+    {
+        DOMAIN: vol.Schema(
+            {
+                vol.Optional("ota_base_url"): cv.url,
+                vol.Optional("tz_posix", default=DEFAULT_TZ): cv.string,
+                vol.Required("panels"): vol.All(cv.ensure_list, [PANEL_SCHEMA]),
+            }
+        )
+    },
+    extra=vol.ALLOW_EXTRA,
+)
+
+
+def _build_icon(asset_id: str) -> bytes:
+    return icons.build(icons.find_mdi_dir(), asset_id)
+
+
+class Panel:
+    """One panel: layout, template tracking and the connection, if there is one."""
+
+    def __init__(self, hass: HomeAssistant, conf: dict, token: str, tz: str) -> None:
+        self.hass = hass
+        self.name: str = conf["name"]
+        self.mac: str = conf["mac"]
+        self.layout_path = Path(hass.config.path(conf["layout"]))
+        self.token = token
+        self.tz = tz
+        self.layout: Layout | None = None
+        self.layout_error: str | None = None
+        self.ws: web.WebSocketResponse | None = None
+        self.info: dict[str, Any] = {}
+        self.connected_since: float | None = None
+        self._values: dict[str, str] = {}
+        self._templates: dict[str, Template] = {}
+        self._untrack = None
+        self._dirty_slots: list[Slot] = []
+        self._dirty_leds: list[int] = []
+        self._flush_handle: asyncio.TimerHandle | None = None
+        self._shot: Screenshot | None = None
+        self._shot_done: asyncio.Event | None = None
+        self.firmware: tuple[str, bytes] | None = None  # (sha256, content) of the update in progress
+        self._device_icons: set[str] = set()  # what the panel has stored already
+        # Split layout (the firmware reports split_pages): the panel keeps only the visible page
+        # in memory and reports it (ui.page_active); only its values and the global ones are sent.
+        self.split = False
+        self.active_page: str | None = None
+
+    # -- Layout and templates ----------------------------------------------------------------
+
+    async def async_load_layout(self) -> None:
+        """Read the layout. On an error the previous one stays in force."""
+        try:
+            raw = await self.hass.async_add_executor_job(load_yaml, str(self.layout_path))
+            layout = Layout(raw)
+        except (LayoutError, HomeAssistantError, OSError) as err:
+            self.layout_error = str(err)
+            _LOGGER.error("%s: layout %s is invalid: %s", self.name, self.layout_path, err)
+            self._notify()
+            return
+        self.layout_error = None
+        self.layout = layout
+        if self._untrack:
+            self._untrack.async_remove()
+            self._untrack = None
+        self._templates = {text: Template(text, self.hass) for text in layout.templates}
+        self._values = {text: self._render(text) for text in self._templates}
+        if self._templates:
+            self._untrack = async_track_template_result(
+                self.hass, [TrackTemplate(tpl, None) for tpl in self._templates.values()], self._templates_changed
+            )
+        _LOGGER.info("%s: layout loaded (rev %s, %d templates)", self.name, layout.rev, len(self._templates))
+        self._notify()
+        if self.ws is not None:
+            await self._async_sync(device_rev=None)
+
+    def _render(self, text: str) -> str:
+        # parse_result=False: "0.20" is to stay "0.20" and not become the number 0.2
+        try:
+            return str(self._templates[text].async_render(parse_result=False)).strip()
+        except TemplateError as err:
+            _LOGGER.warning("%s: template error in %r: %s", self.name, text[:60], err)
+            return "?"
+
+    def _lookup(self, text: str) -> str:
+        return self._values.get(text, "?")
+
+    @callback
+    def _templates_changed(self, event, updates) -> None:
+        if self.layout is None:
+            return
+        for update in updates:
+            text = update.template.template
+            if text not in self._templates:
+                continue
+            value = self._render(text)
+            if value == self._values.get(text):
+                continue
+            self._values[text] = value
+            self._dirty_slots.extend(self.layout.slots_for(text))
+            self._dirty_leds.extend(self.layout.led_numbers_for(text))
+        if (self._dirty_slots or self._dirty_leds) and self._flush_handle is None and self.ws is not None:
+            self._flush_handle = self.hass.loop.call_later(PATCH_DEBOUNCE, self._flush)
+
+    @callback
+    def _flush(self) -> None:
+        self._flush_handle = None
+        slots, self._dirty_slots = self._dirty_slots, []
+        leds, self._dirty_leds = self._dirty_leds, []
+        if self.layout is None or self.ws is None:
+            return
+        messages = self.layout.patch_messages(self._wanted(slots), self._lookup)
+        led_message = self.layout.led_message(self._lookup, list(dict.fromkeys(leds))) if leds else None
+        if led_message:
+            messages.append(led_message)
+        self.hass.async_create_task(self._async_send_all(messages))
+
+    def _wanted(self, slots: list[Slot]) -> list[Slot]:
+        """With a split layout only values of the visible page and the global ones."""
+        if not self.split:
+            return slots
+        return [slot for slot in slots if slot.page in ("global", self.active_page)]
+
+    # -- Connection -----------------------------------------------------------------------------
+
+    async def _async_send(self, message: dict) -> None:
+        ws = self.ws
+        if ws is None or ws.closed:
+            return
+        try:
+            await ws.send_str(json.dumps(message, ensure_ascii=False, separators=(",", ":")))
+        except (ConnectionError, RuntimeError) as err:
+            _LOGGER.debug("%s: sending failed: %s", self.name, err)
+
+    async def _async_send_all(self, messages: list[dict]) -> None:
+        """Send messages; icons the panel does not have yet go first."""
+        for asset_id in icons.ids_in(messages):
+            if asset_id in self._device_icons:
+                continue
+            self._device_icons.add(asset_id)  # also on an error: do not retry on every change
+            cache: dict[str, bytes] = self.hass.data[DOMAIN_ICONS]
+            try:
+                if asset_id not in cache:
+                    cache[asset_id] = await self.hass.async_add_executor_job(_build_icon, asset_id)
+            except (icons.IconError, OSError, ValueError) as err:
+                _LOGGER.warning("%s: icon %s is not available: %s", self.name, asset_id, err)
+                continue
+            ws = self.ws
+            if ws is not None and not ws.closed:
+                try:
+                    await ws.send_bytes(cache[asset_id])
+                except (ConnectionError, RuntimeError):
+                    return
+        for message in messages:
+            await self._async_send(message)
+
+    async def _async_welcome(self, sync_required: bool) -> None:
+        await self._async_send(
+            {
+                "v": 1,
+                "type": "server.welcome",
+                "payload": {"ts": int(time.time()), "tz": self.tz, "sync_required": sync_required, "missing_icons": []},
+            }
+        )
+
+    async def _async_sync(self, device_rev: int | None) -> None:
+        """Send the layout when the panel has a different one, otherwise only the current values."""
+        layout = self.layout
+        if layout is None:
+            return
+        if device_rev != layout.rev:
+            try:
+                if self.split:
+                    await self._async_send_all(layout.split_messages(self._lookup))
+                else:
+                    await self._async_send_all([layout.config_message(self._lookup)])
+            except LayoutError as err:
+                self.layout_error = str(err)
+                _LOGGER.error("%s: %s", self.name, err)
+                self._notify()
+                return
+            _LOGGER.info("%s: layout rev %s sent (the panel had %s)", self.name, layout.rev, device_rev)
+        else:
+            await self._async_send_all(layout.patch_messages(self._wanted(list(layout.slots)), self._lookup))
+        led_message = layout.led_message(self._lookup)
+        if led_message:
+            await self._async_send(led_message)
+
+    async def async_handle(self, ws: web.WebSocketResponse, hello: dict) -> None:
+        """Runs as long as the panel is connected."""
+        if self.ws is not None and not self.ws.closed:
+            await self.ws.close()
+        self.ws = ws
+        self.connected_since = time.time()
+        self.info = {k: v for k, v in hello.items() if k not in ("token", "cached_icons", "mcp_addrs")}
+        self.split = hello.get("split_pages") is True
+        self.active_page = None
+        cached = hello.get("cached_icons")
+        self._device_icons = {str(i) for i in cached} if isinstance(cached, list) else set()
+        if hello.get("watchdog_reason") or hello.get("reset_reason") not in ("power_on", "software", None):
+            _LOGGER.warning(
+                "%s: the panel restarted: %s / %s",
+                self.name, hello.get("reset_reason"), hello.get("watchdog_reason") or "-",
+            )
+        self._notify()
+        try:
+            rev = hello.get("config_rev")
+            wanted = self.layout.rev if self.layout else None
+            await self._async_welcome(sync_required=rev != wanted)
+            await self._async_sync(device_rev=rev if isinstance(rev, int) else None)
+            last_welcome = time.monotonic()
+            async for msg in ws:
+                if msg.type == WSMsgType.TEXT:
+                    self._handle_text(msg.data)
+                elif msg.type == WSMsgType.BINARY:
+                    if self._shot is not None:
+                        self._shot.pixels(msg.data)
+                elif msg.type in (WSMsgType.ERROR, WSMsgType.CLOSE):
+                    break
+                if time.monotonic() - last_welcome > WELCOME_EVERY:
+                    last_welcome = time.monotonic()
+                    await self._async_welcome(sync_required=False)
+        finally:
+            if self.ws is ws:
+                self.ws = None
+                self.connected_since = None
+                self._notify()
+
+    def _handle_text(self, data: str) -> None:
+        try:
+            message = json.loads(data)
+            kind = message["type"]
+            payload = message.get("payload") or {}
+        except (ValueError, KeyError, TypeError, AttributeError):
+            return
+        if not isinstance(payload, dict):
+            return
+        if kind == "btn.event":
+            self.info["page"] = payload.get("page")
+            self.hass.bus.async_fire(
+                EVENT_BUTTON,
+                {
+                    "panel": self.name,
+                    "slot": str(payload.get("slot", "")),
+                    "gesture": str(payload.get("event_type", "")),
+                    "page": str(payload.get("page", "")),
+                },
+            )
+            self._notify()
+        elif kind == "ui.page_active":
+            page = str(payload.get("page", ""))
+            self.info["page"] = page
+            self._notify()
+            layout = self.layout
+            # only when the panel already has the current layout; otherwise one is on its way anyway
+            if self.split and layout is not None and payload.get("config_rev") == layout.rev:
+                self.active_page = page
+                messages = layout.patch_messages(layout.slots_of_page(page), self._lookup)
+                self.hass.async_create_task(self._async_send_all(messages))
+        elif kind == "device.health":
+            self.info.update(payload)
+            self._notify()
+        elif kind == "shot.chunk" and self._shot is not None:
+            self._shot.header(payload)
+        elif kind == "shot.done" and self._shot_done is not None:
+            self._shot_done.set()
+
+    @callback
+    def _notify(self) -> None:
+        async_dispatcher_send(self.hass, SIGNAL_UPDATE.format(self.name))
+
+    # -- Services ---------------------------------------------------------------------------------
+
+    def _require_connection(self) -> None:
+        if self.ws is None or self.ws.closed:
+            raise HomeAssistantError(f"panel {self.name} is not connected")
+
+    async def async_screenshot(self) -> bytes:
+        self._require_connection()
+        if self._shot is not None:
+            raise HomeAssistantError("a screenshot is already in progress")
+        self._shot, self._shot_done = Screenshot(), asyncio.Event()
+        try:
+            await self._async_send({"v": 1, "type": "device.screenshot"})
+            try:
+                async with asyncio.timeout(SCREENSHOT_TIMEOUT):
+                    await self._shot_done.wait()
+            except TimeoutError as err:
+                raise HomeAssistantError("the panel sent no screenshot") from err
+            png = await self.hass.async_add_executor_job(self._shot.png)
+        finally:
+            self._shot = self._shot_done = None
+        if png is None:
+            raise HomeAssistantError("the screenshot is empty")
+        return png
+
+    async def async_send_command(self, kind: str, payload: dict | None = None) -> None:
+        self._require_connection()
+        message: dict[str, Any] = {"v": 1, "type": kind}
+        if payload is not None:
+            message["payload"] = payload
+        await self._async_send(message)
+
+    def async_unload(self) -> None:
+        if self._untrack:
+            self._untrack.async_remove()
+        if self._flush_handle:
+            self._flush_handle.cancel()
+
+
+class PanelSocketView(HomeAssistantView):
+    """WebSocket for the panels. No Home Assistant login: the panel identifies itself with MAC and token."""
+
+    url = "/api/buttonplus_panel/ws"
+    name = "api:buttonplus_panel:ws"
+    requires_auth = False
+
+    def __init__(self, panels: dict[str, Panel]) -> None:
+        self.by_mac = {panel.mac: panel for panel in panels.values()}
+
+    async def get(self, request: web.Request) -> web.StreamResponse:
+        ws = web.WebSocketResponse(heartbeat=30, max_msg_size=MAX_MESSAGE)
+        await ws.prepare(request)
+        try:
+            first = await ws.receive(timeout=HELLO_TIMEOUT)
+            message = json.loads(first.data) if first.type == WSMsgType.TEXT else {}
+            hello = message.get("payload") if message.get("type") == "device.hello" else None
+        except (TimeoutError, ValueError, AttributeError):
+            hello = None
+        panel = self.by_mac.get(str(hello.get("mac", "")).lower()) if isinstance(hello, dict) else None
+        token = hello.get("token") if isinstance(hello, dict) else None
+        if panel is None or not isinstance(token, str) or not hmac.compare_digest(token, panel.token):
+            _LOGGER.warning("panel from %s refused (unknown MAC or token)", request.remote)
+            await ws.send_str(json.dumps({"v": 1, "type": "error", "payload": {"code": "unauthorized"}}))
+            await ws.close(code=1008)
+            return ws
+        _LOGGER.info("%s: connected from %s (firmware %s)", panel.name, request.remote, hello.get("firmware_version"))
+        await panel.async_handle(ws, hello)
+        return ws
+
+
+class FirmwareView(HomeAssistantView):
+    """Serves the panel the firmware image of an update in progress (the address contains the checksum)."""
+
+    url = "/api/buttonplus_panel/firmware/{name}/{sha}.bin"
+    name = "api:buttonplus_panel:firmware"
+    requires_auth = False
+
+    def __init__(self, panels: dict[str, Panel]) -> None:
+        self.panels = panels
+
+    async def get(self, request: web.Request, name: str, sha: str) -> web.Response:
+        panel = self.panels.get(name)
+        if panel is None or panel.firmware is None or not hmac.compare_digest(panel.firmware[0], sha):
+            return web.Response(status=404)
+        return web.Response(body=panel.firmware[1], content_type="application/octet-stream")
+
+
+async def async_setup(hass: HomeAssistant, config: dict) -> bool:
+    conf = config[DOMAIN]
+    store: Store = Store(hass, 1, DOMAIN)
+    stored = await store.async_load() or {}
+    tokens: dict[str, str] = stored.get("tokens", {})
+    panels: dict[str, Panel] = {}
+    for panel_conf in conf["panels"]:
+        token = tokens.setdefault(panel_conf["mac"], secrets.token_hex(24))
+        panels[panel_conf["name"]] = Panel(hass, panel_conf, token, conf["tz_posix"])
+    await store.async_save({"tokens": tokens})
+    hass.data[DOMAIN] = panels
+    hass.data[DOMAIN_ICONS] = {}
+
+    for panel in panels.values():
+        await panel.async_load_layout()
+    hass.http.register_view(PanelSocketView(panels))
+    hass.http.register_view(FirmwareView(panels))
+
+    def panel_of(call: ServiceCall) -> Panel:
+        panel = panels.get(call.data["panel"])
+        if panel is None:
+            raise HomeAssistantError(f"unknown panel: {call.data['panel']}")
+        return panel
+
+    async def reload(call: ServiceCall) -> None:
+        for panel in panels.values():
+            await panel.async_load_layout()
+        errors = {p.name: p.layout_error for p in panels.values() if p.layout_error}
+        if errors:
+            raise HomeAssistantError(f"invalid layout, the previous one stays: {errors}")
+
+    async def screenshot(call: ServiceCall) -> ServiceResponse:
+        panel = panel_of(call)
+        png = await panel.async_screenshot()
+        # not under www/: that would be readable without a login, and the picture may show private data
+        folder = Path(hass.config.path("buttonplus", "shots"))
+        target = folder / f"{panel.name}.png"
+
+        def write() -> None:
+            folder.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(png)
+
+        await hass.async_add_executor_job(write)
+        return {"path": str(target), "bytes": len(png)}
+
+    async def export(call: ServiceCall) -> ServiceResponse:
+        """The layout with its current values and its icons as files, for the simulator."""
+        panel = panel_of(call)
+        if panel.layout is None:
+            raise HomeAssistantError(f"no valid layout: {panel.layout_error}")
+        try:
+            message = panel.layout.config_message(panel._lookup)
+            split = panel.layout.split_messages(panel._lookup)
+        except LayoutError as err:
+            raise HomeAssistantError(str(err)) from err
+        folder = Path(hass.config.path("buttonplus", "export", panel.name))
+
+        def write() -> list[str]:
+            missing = []
+            (folder / "icons").mkdir(parents=True, exist_ok=True)
+            for old in (folder / "icons").glob("*.obic"):
+                old.unlink()
+            (folder / "config.json").write_text(json.dumps(message, ensure_ascii=False))
+            (folder / "split.json").write_text(json.dumps(split, ensure_ascii=False))
+            mdi_dir = icons.find_mdi_dir()
+            for asset_id in icons.ids_in(message):
+                try:
+                    (folder / "icons" / f"{asset_id}.obic").write_bytes(icons.build(mdi_dir, asset_id))
+                except (icons.IconError, OSError, ValueError) as err:
+                    missing.append(f"{asset_id}: {err}")
+            return missing
+
+        missing = await hass.async_add_executor_job(write)
+        return {"path": str(folder), "pages": [p["id"] for p in panel.layout.raw["pages"]], "missing_icons": missing}
+
+    async def page(call: ServiceCall) -> None:
+        await panel_of(call).async_send_command("ui.page", {"page": call.data["page"], "wake": True})
+
+    async def restart(call: ServiceCall) -> None:
+        await panel_of(call).async_send_command("device.restart")
+
+    async def boot_original(call: ServiceCall) -> None:
+        """Dual boot: the panel starts the vendor firmware again (a way back without USB)."""
+        await panel_of(call).async_send_command("device.boot_original")
+
+    async def ota(call: ServiceCall) -> ServiceResponse:
+        panel = panel_of(call)
+        base = conf.get("ota_base_url")
+        if not base:
+            raise HomeAssistantError("ota_base_url is missing in the configuration")
+        folder = Path(hass.config.path("buttonplus", "firmware")).resolve()
+        source = (folder / call.data["file"]).resolve()
+        if folder not in source.parents or not source.is_file():
+            raise HomeAssistantError(f"no file {call.data['file']} in {folder}")
+        content = await hass.async_add_executor_job(source.read_bytes)
+        sha = hashlib.sha256(content).hexdigest()
+        panel.firmware = (sha, content)
+        url = f"{base.rstrip('/')}/api/buttonplus_panel/firmware/{panel.name}/{sha}.bin"
+        await panel.async_send_command("device.ota", {"url": url, "sha256": sha})
+        return {"url": url, "sha256": sha, "bytes": len(content)}
+
+    one_panel = vol.Schema({vol.Required("panel"): cv.string})
+    hass.services.async_register(DOMAIN, "reload", reload)
+    hass.services.async_register(DOMAIN, "screenshot", screenshot, one_panel, supports_response=SupportsResponse.OPTIONAL)
+    hass.services.async_register(DOMAIN, "export", export, one_panel, supports_response=SupportsResponse.OPTIONAL)
+    hass.services.async_register(DOMAIN, "page", page, one_panel.extend({vol.Required("page"): cv.string}))
+    hass.services.async_register(DOMAIN, "restart", restart, one_panel)
+    hass.services.async_register(DOMAIN, "boot_original", boot_original, one_panel)
+    hass.services.async_register(
+        DOMAIN, "ota", ota, one_panel.extend({vol.Required("file"): cv.string}), supports_response=SupportsResponse.OPTIONAL
+    )
+
+    hass.async_create_task(discovery.async_load_platform(hass, "sensor", DOMAIN, {}, config))
+    return True

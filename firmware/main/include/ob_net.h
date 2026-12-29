@@ -61,6 +61,12 @@ esp_err_t ob_net_send_shot_done(uint8_t displays);
  */
 esp_err_t ob_net_send_page_active(const char *page_id);
 
+/**
+ * @brief Close (true) or reopen (false) the server WebSocket, to free its TLS memory for a
+ *        firmware download. Must not be called from the WebSocket's own event handler.
+ */
+void ob_net_ws_pause(bool pause);
+
 #ifdef __cplusplus
 }
 #endif

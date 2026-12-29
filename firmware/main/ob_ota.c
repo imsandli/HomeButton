@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "esp_crt_bundle.h"
+#include "esp_heap_caps.h"
 #include "esp_http_client.h"
 #include "esp_log.h"
 #include "esp_ota_ops.h"
@@ -15,6 +16,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "mbedtls/sha256.h"
+#include "ob_net.h"
 #include "ob_ui.h"
 
 #define OTA_READ_BUF_BYTES 4096
@@ -128,6 +130,13 @@ esp_err_t ob_ota_boot_vendor(void)
 }
 #endif
 
+/* End of a failed update: allow the next one and reopen the server link. */
+static void ota_release(void)
+{
+    s_ota_running = false;
+    ob_net_ws_pause(false);
+}
+
 static void ota_worker_task(void *arg)
 {
     ota_job_t *job = (ota_job_t *)arg;
@@ -139,12 +148,18 @@ static void ota_worker_task(void *arg)
     if (update_part == NULL) {
         ESP_LOGE(TAG, "No inactive OTA partition available");
         free(job);
-        s_ota_running = false;
+        ota_release();
         vTaskDelete(NULL);
         return;
     }
 
-    ESP_LOGI(TAG, "Starting OTA download from %s into %s", job->url, update_part->label);
+    /* No room for two TLS connections on a board without PSRAM (heap fell to 3.5 KB and the
+     * download failed): close the server link for the download. It comes back in ota_release(),
+     * or with the restart into the new image. */
+    ob_net_ws_pause(true);
+    vTaskDelay(pdMS_TO_TICKS(500));
+    ESP_LOGI(TAG, "Starting OTA download from %s into %s (free_internal=%u)", job->url, update_part->label,
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
     ob_ui_post_ota_status(true, 0, "Connecting...");
 
     esp_http_client_config_t http_cfg = {
@@ -162,7 +177,7 @@ static void ota_worker_task(void *arg)
         vTaskDelay(pdMS_TO_TICKS(3000));
         ob_ui_post_ota_status(false, 0, "");
         free(job);
-        s_ota_running = false;
+        ota_release();
         vTaskDelete(NULL);
         return;
     }
@@ -175,7 +190,7 @@ static void ota_worker_task(void *arg)
         ob_ui_post_ota_status(false, 0, "");
         esp_http_client_cleanup(client);
         free(job);
-        s_ota_running = false;
+        ota_release();
         vTaskDelete(NULL);
         return;
     }
@@ -192,7 +207,7 @@ static void ota_worker_task(void *arg)
         esp_http_client_close(client);
         esp_http_client_cleanup(client);
         free(job);
-        s_ota_running = false;
+        ota_release();
         vTaskDelete(NULL);
         return;
     }
@@ -207,7 +222,7 @@ static void ota_worker_task(void *arg)
         esp_http_client_close(client);
         esp_http_client_cleanup(client);
         free(job);
-        s_ota_running = false;
+        ota_release();
         vTaskDelete(NULL);
         return;
     }
@@ -273,7 +288,7 @@ static void ota_worker_task(void *arg)
         vTaskDelay(pdMS_TO_TICKS(3000));
         ob_ui_post_ota_status(false, 0, "");
         free(job);
-        s_ota_running = false;
+        ota_release();
         vTaskDelete(NULL);
         return;
     }
@@ -296,7 +311,7 @@ static void ota_worker_task(void *arg)
     }
 
     free(job);
-    s_ota_running = false;
+    ota_release();
     vTaskDelete(NULL);
 }
 

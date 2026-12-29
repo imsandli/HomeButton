@@ -1358,6 +1358,20 @@ esp_err_t ob_net_send_shot_done(uint8_t displays)
     return ws_send_json_locked(root, 3000, false);
 }
 
+void ob_net_ws_pause(bool pause)
+{
+    if (s_ws == NULL) {
+        return;
+    }
+    if (pause) {
+        ESP_LOGI(TAG, "Closing Studio WS for a firmware download");
+        esp_websocket_client_stop(s_ws);
+    } else {
+        ESP_LOGI(TAG, "Reopening Studio WS");
+        esp_websocket_client_start(s_ws);
+    }
+}
+
 esp_err_t ob_net_send_page_active(const char *page_id)
 {
     if (page_id == NULL || s_ws == NULL || !esp_websocket_client_is_connected(s_ws)) {

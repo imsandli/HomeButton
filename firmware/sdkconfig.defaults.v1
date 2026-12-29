@@ -2,3 +2,11 @@ CONFIG_SPIRAM=n
 CONFIG_OB_PIN_DC=37
 CONFIG_OB_LVGL_BUF_BYTES=15360
 CONFIG_LV_MEM_SIZE=40960
+
+# Dual boot next to the vendor firmware (see partitions_v1_dual.csv): the vendor's bootloader stays,
+# our firmware never touches the vendor's partitions, and WiFi/PHY keep nothing in the shared NVS.
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions_v1_dual.csv"
+CONFIG_OB_NVS_PARTITION="ob_nvs"
+CONFIG_OB_KEEP_VENDOR_APP=y
+CONFIG_ESP_WIFI_NVS_ENABLED=n
+CONFIG_ESP_PHY_CALIBRATION_AND_DATA_STORAGE=n

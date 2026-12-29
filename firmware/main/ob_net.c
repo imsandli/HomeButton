@@ -113,7 +113,7 @@ static void reset_ws_rx_state(void)
 static void save_mqtt_creds_nvs(const char *host, int port, const char *user, const char *pass)
 {
     nvs_handle_t h;
-    if (nvs_open(NVS_MQTT_NAMESPACE, NVS_READWRITE, &h) != ESP_OK) {
+    if (nvs_open_from_partition(CONFIG_OB_NVS_PARTITION, NVS_MQTT_NAMESPACE, NVS_READWRITE, &h) != ESP_OK) {
         return;
     }
     nvs_set_str(h, "host", host ? host : "");
@@ -127,7 +127,7 @@ static void save_mqtt_creds_nvs(const char *host, int port, const char *user, co
 static bool load_mqtt_creds_nvs(char *host, size_t host_sz, int *port, char *user, size_t user_sz, char *pass, size_t pass_sz)
 {
     nvs_handle_t h;
-    if (nvs_open(NVS_MQTT_NAMESPACE, NVS_READONLY, &h) != ESP_OK) {
+    if (nvs_open_from_partition(CONFIG_OB_NVS_PARTITION, NVS_MQTT_NAMESPACE, NVS_READONLY, &h) != ESP_OK) {
         return false;
     }
     size_t l1 = host_sz, l2 = user_sz, l3 = pass_sz;
@@ -564,6 +564,17 @@ static void handle_ws_text_frame(const char *text, size_t len)
         cJSON_Delete(root);
         return;
     }
+
+#if CONFIG_OB_KEEP_VENDOR_APP
+    /* Start the vendor firmware in ota_0 again (dual boot) */
+    if (strcmp(msg_type, "device.boot_original") == 0) {
+        cJSON_Delete(root);
+        if (ob_ota_boot_vendor() == ESP_OK) {
+            ob_health_restart("to_original");
+        }
+        return;
+    }
+#endif
 
     if (strcmp(msg_type, "device.restart") == 0) {
         cJSON_Delete(root);
@@ -1077,6 +1088,8 @@ esp_err_t ob_net_start(const ob_provision_cfg_t *prov_cfg, const ob_mcp_topology
         size_t pass_len = strnlen(s_prov.pass, sizeof(wifi_cfg.sta.password));
         memcpy(wifi_cfg.sta.ssid, s_prov.ssid, ssid_len);
         memcpy(wifi_cfg.sta.password, s_prov.pass, pass_len);
+        /* Credentials come from our provisioning on every start; keep nothing in WiFi's own NVS. */
+        ESP_ERROR_CHECK_WITHOUT_ABORT(esp_wifi_set_storage(WIFI_STORAGE_RAM));
         ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
         ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wifi_cfg));
         ESP_ERROR_CHECK(esp_wifi_start());

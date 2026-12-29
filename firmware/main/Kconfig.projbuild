@@ -1,5 +1,18 @@
 menu "HomeButton Hardware Configuration"
 
+    config OB_NVS_PARTITION
+        string "NVS partition for our settings"
+        default "nvs"
+        help
+            "ob_nvs" on a dual-boot layout, so the vendor firmware's NVS is never touched.
+
+    config OB_KEEP_VENDOR_APP
+        bool "Dual boot: the vendor firmware stays in ota_0"
+        default n
+        help
+            Updates go only to ota_1/ota_2, and device.boot_original (or holding the CONFIG
+            button for 10 s) switches back to the vendor firmware in ota_0.
+
     config OB_PIN_DC
         int "SPI Display DC GPIO (37 for V1, 7 for V2)"
         default 37

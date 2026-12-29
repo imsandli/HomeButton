@@ -66,7 +66,7 @@ esp_err_t serial_provision_load_nvs(ob_provision_cfg_t *out_cfg)
     memset(out_cfg, 0, sizeof(*out_cfg));
 
     nvs_handle_t handle;
-    esp_err_t err = nvs_open(OB_PROV_NVS_NAMESPACE, NVS_READONLY, &handle);
+    esp_err_t err = nvs_open_from_partition(CONFIG_OB_NVS_PARTITION, OB_PROV_NVS_NAMESPACE, NVS_READONLY, &handle);
     if (err == ESP_ERR_NVS_NOT_FOUND) {
         return ESP_OK;
     }
@@ -92,7 +92,7 @@ esp_err_t serial_provision_save_nvs(const ob_provision_cfg_t *cfg)
     }
 
     nvs_handle_t handle;
-    esp_err_t err = nvs_open(OB_PROV_NVS_NAMESPACE, NVS_READWRITE, &handle);
+    esp_err_t err = nvs_open_from_partition(CONFIG_OB_NVS_PARTITION, OB_PROV_NVS_NAMESPACE, NVS_READWRITE, &handle);
     if (err != ESP_OK) {
         return err;
     }
@@ -113,7 +113,7 @@ esp_err_t serial_provision_clear_nvs(void)
     esp_err_t last_err = ESP_OK;
     for (int i = 0; i < 2; i++) {
         nvs_handle_t handle;
-        esp_err_t err = nvs_open(namespaces[i], NVS_READWRITE, &handle);
+        esp_err_t err = nvs_open_from_partition(CONFIG_OB_NVS_PARTITION, namespaces[i], NVS_READWRITE, &handle);
         if (err == ESP_OK) {
             esp_err_t e1 = nvs_erase_all(handle);
             esp_err_t e2 = nvs_commit(handle);

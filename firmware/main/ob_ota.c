@@ -8,6 +8,8 @@
 #include "esp_http_client.h"
 #include "esp_log.h"
 #include "esp_ota_ops.h"
+#include "esp_partition.h"
+#include "esp_rom_crc.h"
 #include "esp_system.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -37,10 +39,102 @@ static bool hex_equal_ci(const char *a, const char *b)
     return diff == 0;
 }
 
+#if CONFIG_OB_KEEP_VENDOR_APP
+/* Dual boot: our updates alternate between ota_1 and ota_2. ota_0 holds the vendor firmware and
+ * is never a target, also not when one of our slots is missing. */
+static const esp_partition_t *next_own_slot(void)
+{
+    const esp_partition_t *running = esp_ota_get_running_partition();
+    const esp_partition_t *a = esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_OTA_1, NULL);
+    const esp_partition_t *b = esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_OTA_2, NULL);
+    if (running == NULL || a == NULL || b == NULL) {
+        return NULL;
+    }
+    return (running == a) ? b : a;
+}
+
+typedef struct {
+    uint32_t ota_seq;
+    uint8_t seq_label[20];
+    uint32_t ota_state;
+    uint32_t crc;
+} ob_otadata_entry_t;
+
+/*
+ * Written by hand instead of esp_ota_set_boot_partition(): that would mark the vendor image as
+ * "new", and a vendor bootloader with rollback would fall back to us after the vendor
+ * firmware's second start, because that firmware may never confirm itself. State "undefined"
+ * is the one every bootloader simply boots.
+ */
+esp_err_t ob_ota_boot_vendor(void)
+{
+    const esp_partition_t *ota = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_OTA, NULL);
+    const esp_partition_t *vendor = esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_OTA_0, NULL);
+    if (ota == NULL || vendor == NULL || ota->size < 2 * 0x1000) {
+        return ESP_ERR_NOT_FOUND;
+    }
+    uint8_t magic = 0;
+    if (esp_partition_read(vendor, 0, &magic, 1) != ESP_OK || magic != 0xE9) {
+        ESP_LOGE(TAG, "No firmware image in ota_0; staying");
+        return ESP_ERR_NOT_FOUND;
+    }
+    uint32_t slots = 0;
+    esp_partition_iterator_t it = esp_partition_find(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_ANY, NULL);
+    for (; it != NULL; it = esp_partition_next(it)) {
+        const esp_partition_t *p = esp_partition_get(it);
+        if (p->subtype >= ESP_PARTITION_SUBTYPE_APP_OTA_MIN && p->subtype < ESP_PARTITION_SUBTYPE_APP_OTA_MAX) {
+            slots++;
+        }
+    }
+    if (slots == 0) {
+        return ESP_ERR_NOT_FOUND;
+    }
+
+    uint32_t best_seq = 0;
+    int best_idx = -1;
+    for (int i = 0; i < 2; i++) {
+        ob_otadata_entry_t e;
+        if (esp_partition_read(ota, (size_t)i * 0x1000, &e, sizeof(e)) != ESP_OK) {
+            return ESP_FAIL;
+        }
+        bool valid = e.ota_seq != UINT32_MAX && e.crc == esp_rom_crc32_le(UINT32_MAX, (const uint8_t *)&e.ota_seq, 4);
+        if (valid && (best_idx < 0 || e.ota_seq > best_seq)) {
+            best_seq = e.ota_seq;
+            best_idx = i;
+        }
+    }
+    /* The bootloader starts slot (seq - 1) % slots of the entry with the highest seq. */
+    uint32_t seq = best_seq + 1;
+    while ((seq - 1) % slots != 0) {
+        seq++;
+    }
+    ob_otadata_entry_t next;
+    memset(&next, 0xFF, sizeof(next));
+    next.ota_seq = seq;
+    next.crc = esp_rom_crc32_le(UINT32_MAX, (const uint8_t *)&next.ota_seq, 4);
+    size_t offset = (best_idx == 0) ? 0x1000 : 0; /* the entry that is not the current one */
+    esp_err_t err = esp_partition_erase_range(ota, offset, 0x1000);
+    if (err == ESP_OK) {
+        err = esp_partition_write(ota, offset, &next, sizeof(next));
+    }
+    ESP_LOGW(TAG, "Selected the vendor firmware for the next start (seq %u): %s", (unsigned)seq, esp_err_to_name(err));
+    return err;
+}
+#else
+esp_err_t ob_ota_boot_vendor(void)
+{
+    return ESP_ERR_NOT_SUPPORTED;
+}
+#endif
+
 static void ota_worker_task(void *arg)
 {
     ota_job_t *job = (ota_job_t *)arg;
+#if CONFIG_OB_KEEP_VENDOR_APP
+    const esp_partition_t *update_part = next_own_slot();
+#else
     const esp_partition_t *update_part = esp_ota_get_next_update_partition(NULL);
+#endif
     if (update_part == NULL) {
         ESP_LOGE(TAG, "No inactive OTA partition available");
         free(job);

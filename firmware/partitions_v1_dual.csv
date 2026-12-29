@@ -1,0 +1,17 @@
+# Button+ V1, dual boot next to the vendor firmware (16 MB flash).
+#
+# The first six lines are the vendor's own table, unchanged (read from the panel 2026-12-29), so
+# the vendor firmware in app0 keeps working with its settings in nvs and data. Nothing of ours
+# ever writes to app0, nvs or data. Our firmware lives in app1/app2 (two slots for updates over
+# the network) and keeps its settings in ob_nvs and its files in storage; that space was unused.
+#
+# Name,   Type, SubType, Offset,   Size
+phy_init, data, phy,     0x9000,   0x1000,
+otadata,  data, ota,     0xa000,   0x2000,
+app0,     app,  ota_0,   0x10000,  0x200000,
+app1,     app,  ota_1,   0x210000, 0x200000,
+nvs,      data, nvs,     0x410000, 0x4000,
+data,     data, spiffs,  0x414000, 0x200000,
+ob_nvs,   data, nvs,     0x614000, 0xC000,
+app2,     app,  ota_2,   0x620000, 0x200000,
+storage,  data, spiffs,  0x820000, 0x7E0000,

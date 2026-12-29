@@ -17,6 +17,12 @@ esp_err_t ob_ota_start(const char *url, const char *expected_sha256_hex);
  */
 void ob_ota_confirm_valid_image(void);
 
+/**
+ * @brief Dual boot: select the vendor firmware in ota_0 for the next start. The caller restarts.
+ *        ESP_ERR_NOT_SUPPORTED on a layout without a vendor firmware.
+ */
+esp_err_t ob_ota_boot_vendor(void);
+
 #ifdef __cplusplus
 }
 #endif

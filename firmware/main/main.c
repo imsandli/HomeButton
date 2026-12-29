@@ -17,6 +17,7 @@
 #include "ob_config.h"
 #include "ob_health.h"
 #include "ob_net.h"
+#include "ob_ota.h"
 #include "ob_storage.h"
 #include "ob_ui.h"
 #include "serial_provision.h"
@@ -248,6 +249,21 @@ static void config_button_task(void *arg)
             last_countdown_sec = -1;
         } else if (pressed && prev_pressed) {
             int64_t held_ms = now_ms - press_start_ms;
+#if CONFIG_OB_KEEP_VENDOR_APP
+            if (held_ms >= 10000) {
+                /* Way back without a computer: start the vendor firmware again. Our settings stay. */
+                ESP_LOGW(TAG, "GPIO9 held 10 s — switching to the original firmware");
+                ob_ui_post_info_modal(true, "Original firmware", "Switching back to the\noriginal firmware.\nRebooting...");
+                if (ob_ota_boot_vendor() == ESP_OK) {
+                    flash_reset_leds();
+                    ob_health_restart("to_original");
+                }
+                ob_ui_post_info_modal(true, "Original firmware", "Switching failed.");
+                vTaskDelay(pdMS_TO_TICKS(3000));
+                ob_ui_post_info_modal(false, NULL, NULL);
+                press_start_ms = now_ms; /* do not retry in a loop while the button stays down */
+            } else
+#endif
             if (held_ms >= 10000) {
                 ESP_LOGW(TAG, "GPIO9 held 10 s — clearing Wi-Fi & Studio NVS and rebooting!");
                 ob_ui_post_info_modal(true, "Resetting Wi-Fi", "Cleared Wi-Fi & Studio NVS.\nRebooting...");
@@ -262,10 +278,17 @@ static void config_button_task(void *arg)
                 if (rem_s != last_countdown_sec) {
                     last_countdown_sec = rem_s;
                     char msg[128];
+#if CONFIG_OB_KEEP_VENDOR_APP
+                    snprintf(msg, sizeof(msg),
+                             "Hold to start the\noriginal firmware again.\n\nSwitching in %d s...\n(Release to cancel)",
+                             rem_s);
+                    ob_ui_post_info_modal(true, "Original firmware", msg);
+#else
                     snprintf(msg, sizeof(msg),
                              "Hold button to clear Wi-Fi\n& Studio credentials.\n\nResetting in %d s...\n(Release to cancel)",
                              rem_s);
                     ob_ui_post_info_modal(true, "Wi-Fi Reset", msg);
+#endif
                 }
             }
         } else if (!pressed && prev_pressed) {
@@ -412,10 +435,11 @@ static void on_sts35_sample(float temp_c, void *ctx)
 
 void app_main(void)
 {
-    esp_err_t ret = nvs_flash_init();
+    /* Our own NVS partition (ob_nvs on a dual-boot layout): never the vendor firmware's. */
+    esp_err_t ret = nvs_flash_init_partition(CONFIG_OB_NVS_PARTITION);
     if (ret == ESP_ERR_NVS_NO_FREE_PAGES || ret == ESP_ERR_NVS_NEW_VERSION_FOUND) {
-        ESP_ERROR_CHECK(nvs_flash_erase());
-        ret = nvs_flash_init();
+        ESP_ERROR_CHECK(nvs_flash_erase_partition(CONFIG_OB_NVS_PARTITION));
+        ret = nvs_flash_init_partition(CONFIG_OB_NVS_PARTITION);
     }
     ESP_ERROR_CHECK(ret);
     ob_health_init();

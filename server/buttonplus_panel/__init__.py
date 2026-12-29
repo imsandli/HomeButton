@@ -106,6 +106,7 @@ class Panel:
         self._untrack = None
         self._dirty_slots: list[Slot] = []
         self._dirty_leds: list[int] = []
+        self._dirty_brightness = False
         self._flush_handle: asyncio.TimerHandle | None = None
         self._shot: Screenshot | None = None
         self._shot_done: asyncio.Event | None = None
@@ -169,7 +170,8 @@ class Panel:
             self._values[text] = value
             self._dirty_slots.extend(self.layout.slots_for(text))
             self._dirty_leds.extend(self.layout.led_numbers_for(text))
-        if (self._dirty_slots or self._dirty_leds) and self._flush_handle is None and self.ws is not None:
+            self._dirty_brightness = self._dirty_brightness or self.layout.is_brightness(text)
+        if (self._dirty_slots or self._dirty_leds or self._dirty_brightness) and self._flush_handle is None and self.ws is not None:
             self._flush_handle = self.hass.loop.call_later(PATCH_DEBOUNCE, self._flush)
 
     @callback
@@ -177,12 +179,16 @@ class Panel:
         self._flush_handle = None
         slots, self._dirty_slots = self._dirty_slots, []
         leds, self._dirty_leds = self._dirty_leds, []
+        brightness, self._dirty_brightness = self._dirty_brightness, False
         if self.layout is None or self.ws is None:
             return
         messages = self.layout.patch_messages(self._wanted(slots), self._lookup)
         led_message = self.layout.led_message(self._lookup, list(dict.fromkeys(leds))) if leds else None
         if led_message:
             messages.append(led_message)
+        brightness_message = self.layout.brightness_message(self._lookup) if brightness else None
+        if brightness_message:
+            messages.append(brightness_message)
         self.hass.async_create_task(self._async_send_all(messages))
 
     def _wanted(self, slots: list[Slot]) -> list[Slot]:
@@ -255,6 +261,9 @@ class Panel:
         led_message = layout.led_message(self._lookup)
         if led_message:
             await self._async_send(led_message)
+        brightness_message = layout.brightness_message(self._lookup)
+        if brightness_message:
+            await self._async_send(brightness_message)
 
     async def async_handle(self, ws: web.WebSocketResponse, hello: dict) -> None:
         """Runs as long as the panel is connected."""

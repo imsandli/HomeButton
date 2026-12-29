@@ -65,6 +65,10 @@ endpoint and the firmware download need no Home Assistant login; the token is th
   cached on the panel: `mdi_<name>_<size>`.
 - LEDs: four per bar (left front, left back, right front, right back), bar 1 is 0–3, bar 2 is
   4–7. A V1 display has no LEDs of its own. An empty template result switches the LED off.
+- Brightness: `global.brightness` (`main`, `bars`, percent) is what the panel starts with.
+  `brightness_dynamic` with `main`, `bars` and `leds` (factor 0…1) takes templates, for example
+  `main: "{{ 70 if 6 <= now().hour < 22 else 12 }}"` to dim at night. It needs firmware that knows
+  the `ui.brightness` message; older firmware ignores it.
 
 After editing, call the service `buttonplus_panel.reload`. A layout with an error is refused and
 the previous one stays; the error is shown in the `layout_error` attribute of the sensor.

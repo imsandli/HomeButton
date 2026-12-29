@@ -7,6 +7,8 @@ Without Home Assistant imports, so it can be tested on its own. The format is th
   the panel as a ui.patch. What hangs directly on a widget or a bar can change
   (value, label, unit, text, icon, icon_color, bars, draw, sub, bg …).
 - `leds_dynamic`: LED number → template returning "#RRGGBB" (empty = off).
+- `brightness_dynamic`: `main`, `bars` (backlight in percent) and `leds` (factor 0…1) as templates,
+  for example to dim at night. `global.brightness` stays the value the panel starts with.
 
 Documentation: server/README.md
 """
@@ -24,6 +26,7 @@ MAX_ID = 31
 MAX_CONFIG_BYTES = 200 * 1024  # the firmware accepts at most 256 KiB per message
 WARN_CONFIG_BYTES = 24 * 1024  # V1 has no PSRAM: the configuration lives as a tree in RAM
 LED_COUNT = 13
+BRIGHTNESS_KEYS = ("main", "bars", "leds")
 JSON_KEYS = {"bars", "draw", "x_labels", "y_labels"}  # a template returns JSON here
 BAR_SLOT = re.compile(r"^bar[1-3]_[lr]$")
 BUTTON_SLOT = re.compile(r"^(main|bar[1-3])_[lr]$")
@@ -88,6 +91,7 @@ class Layout:
         self.raw = raw
         self.slots: dict[Slot, Any] = {}
         self.leds: dict[int, str] = {}
+        self.brightness: dict[str, str] = {}
         self._by_template: dict[str, list[Slot]] = {}
         self._validate()
         text = json.dumps(self._static(), sort_keys=True, ensure_ascii=False)
@@ -100,7 +104,7 @@ class Layout:
 
     def _validate(self) -> None:
         raw = self.raw
-        unknown = set(raw) - {"global", "pages", "leds_dynamic"}
+        unknown = set(raw) - {"global", "pages", "leds_dynamic", "brightness_dynamic"}
         if unknown:
             raise LayoutError(f"unknown keys: {sorted(unknown)}")
         if not isinstance(raw.get("global") or {}, dict):
@@ -168,6 +172,11 @@ class Layout:
                 raise LayoutError(f"leds_dynamic: LED 0–{LED_COUNT - 1} → text, not {idx!r}")
             self.leds[number] = tpl
 
+        brightness = raw.get("brightness_dynamic") or {}
+        if not isinstance(brightness, dict) or set(brightness) - set(BRIGHTNESS_KEYS):
+            raise LayoutError(f"brightness_dynamic: a mapping with {', '.join(BRIGHTNESS_KEYS)}")
+        self.brightness = {key: str(value) for key, value in brightness.items()}
+
     def _add_slot(self, slot: Slot, value: Any) -> None:
         found = _templates_in(value)
         if not found:
@@ -177,7 +186,7 @@ class Layout:
             self._by_template.setdefault(tpl, []).append(slot)
 
     def _static(self) -> dict:
-        return {k: v for k, v in self.raw.items() if k != "leds_dynamic"}
+        return {k: v for k, v in self.raw.items() if k not in ("leds_dynamic", "brightness_dynamic")}
 
     # -- Queries ----------------------------------------------------------------------------
 
@@ -186,6 +195,7 @@ class Layout:
         """All templates whose change has to reach the panel."""
         out = dict.fromkeys(self._by_template)
         out.update(dict.fromkeys(t for t in self.leds.values() if is_template(t)))
+        out.update(dict.fromkeys(t for t in self.brightness.values() if is_template(t)))
         return list(out)
 
     def slots_for(self, template: str) -> list[Slot]:
@@ -193,6 +203,9 @@ class Layout:
 
     def led_numbers_for(self, template: str) -> list[int]:
         return [n for n, t in self.leds.items() if t == template]
+
+    def is_brightness(self, template: str) -> bool:
+        return template in self.brightness.values()
 
     # -- Messages ---------------------------------------------------------------------------
 
@@ -279,3 +292,17 @@ class Layout:
             color = (lookup(tpl) if is_template(tpl) else tpl).strip()
             payload[str(number)] = color if COLOR.match(color) else "#000000"
         return {"v": 1, "type": "ui.leds", "payload": payload}
+
+    def brightness_message(self, lookup: Lookup) -> dict | None:
+        """ui.brightness with what brightness_dynamic gives; a value that is not a number is left out."""
+        payload: dict[str, float | int] = {}
+        for key, tpl in self.brightness.items():
+            try:
+                number = float(lookup(tpl) if is_template(tpl) else tpl)
+            except ValueError:
+                continue
+            if key == "leds":
+                payload[key] = round(min(1.0, max(0.0, number)), 2)
+            else:
+                payload[key] = int(min(100, max(0, number)))
+        return {"v": 1, "type": "ui.brightness", "payload": payload} if payload else None

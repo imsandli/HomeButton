@@ -598,6 +598,26 @@ static void handle_ws_text_frame(const char *text, size_t len)
         return;
     }
 
+    /* ui.brightness: {"payload": {"main": 12, "bars": 10, "leds": 0.3}}: backlights in percent,
+     * LEDs as a factor 0…1. The server sends it when its layout asks for it (dimming at night);
+     * until then the values of global.brightness apply. */
+    if (strcmp(msg_type, "ui.brightness") == 0 && cJSON_IsObject(payload)) {
+        const cJSON *v = cJSON_GetObjectItemCaseSensitive(payload, "main");
+        if (cJSON_IsNumber(v)) {
+            display_spi_set_main_light(v->valueint > 0, v->valueint);
+        }
+        v = cJSON_GetObjectItemCaseSensitive(payload, "bars");
+        if (cJSON_IsNumber(v)) {
+            display_spi_set_bars_light(v->valueint > 0, v->valueint);
+        }
+        v = cJSON_GetObjectItemCaseSensitive(payload, "leds");
+        if (cJSON_IsNumber(v)) {
+            ESP_ERROR_CHECK_WITHOUT_ABORT(ws2812_set_idle_scale((float)v->valuedouble));
+        }
+        cJSON_Delete(root);
+        return;
+    }
+
     if (strcmp(msg_type, "device.ota") == 0 && cJSON_IsObject(payload)) {
         const cJSON *url_j = cJSON_GetObjectItemCaseSensitive(payload, "url");
         const cJSON *sha_j = cJSON_GetObjectItemCaseSensitive(payload, "sha256");

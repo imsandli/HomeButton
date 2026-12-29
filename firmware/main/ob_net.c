@@ -9,6 +9,7 @@
 #include "driver/gpio.h"
 #include "driver/spi_master.h"
 #include "esp_eth.h"
+#include "esp_crt_bundle.h"
 #include "esp_event.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -1026,6 +1027,10 @@ static void net_core0_task(void *arg)
             .task_stack = 6144,
             .buffer_size = 4096,
         };
+        /* wss:// needs a way to verify the server; without one esp-tls refuses to start. */
+        if (strncmp(ws_url, "wss://", 6) == 0) {
+            ws_cfg.crt_bundle_attach = esp_crt_bundle_attach;
+        }
         s_ws = esp_websocket_client_init(&ws_cfg);
         if (s_ws != NULL) {
             esp_websocket_register_events(s_ws, WEBSOCKET_EVENT_ANY, ws_event_handler, NULL);

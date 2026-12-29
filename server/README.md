@@ -119,6 +119,30 @@ and keeps its own settings and files in flash that the vendor leaves unused
 - Do not run a firmware update from the vendor's web page while both are installed: it writes
   into `app1`.
 
+## Prebuilt firmware (V1, dual boot)
+
+Every release on this repo's GitHub **Releases** page carries the firmware built for a V1 board
+(no PSRAM) in the dual-boot layout above, with a `SHA256SUMS` file. It is built by
+`.github/workflows/release-firmware.yaml` from the tagged source; tags look like
+`v0.3.0-imsandli.1`, and the image reports its tag as its version. These are not the images in
+`addon/firmware/`: those are upstream's builds for HomeButton Studio's USB flashing, which
+replace the vendor firmware.
+
+| File | Write to |
+|---|---|
+| `partition-table.bin` | 0x8000 |
+| `otadata-app1.bin` | 0xa000 |
+| `homebutton.bin` | 0x210000 |
+
+```bash
+esptool --chip esp32s3 write-flash 0x8000 partition-table.bin 0xa000 otadata-app1.bin 0x210000 homebutton.bin
+```
+
+The partition table repeats the vendor's six entries as read from a panel with vendor firmware
+3.1.7 (two 2 MB app slots from 0x10000, `nvs` at 0x410000, `data` at 0x414000) and adds ours
+behind them. Read your panel's table first and compare; if it differs, do not write this one.
+For a later update over the network use `homebutton.bin` alone.
+
 ## Firmware updates over the network
 
 The service `ota` makes the panel download the image from `ota_base_url`, check its SHA-256 and

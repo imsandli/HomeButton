@@ -51,7 +51,7 @@ Like upstream, this code was written with AI and tested by a human on the hardwa
 Everything about installing and using it is in **[server/README.md](server/README.md)**:
 
 1. Read the panel's flash and keep the backup.
-2. Flash the three files from `server/firmware/v1-dual/` (or build them yourself, below).
+2. Flash the three files from the latest release (or build them yourself, below).
 3. Install the integration from `server/buttonplus_panel/` and write a layout, starting from
    `server/example-layout.yaml`.
 4. Give the panel its WiFi, the server address and its token over USB serial.
@@ -65,7 +65,6 @@ Everything about installing and using it is in **[server/README.md](server/READM
 │   └── partitions_v1_dual.csv   partition table for dual boot on V1
 ├── server/
 │   ├── buttonplus_panel/   the Home Assistant integration (copy of the one in use)
-│   ├── firmware/v1-dual/   prebuilt firmware for V1, dual boot
 │   ├── example-layout.yaml
 │   ├── demo/               the layout behind the screenshots, with fixed values
 │   └── README.md           installation, layout file, services, dual boot, updates
@@ -78,7 +77,8 @@ Everything about installing and using it is in **[server/README.md](server/READM
 │   ├── make_flash_package.py   collect the three files for the first flash
 │   └── sync_server.sh      refresh server/buttonplus_panel from a Home Assistant installation
 ├── addon/                  upstream's HomeButton Studio, unchanged
-└── docs/                   upstream's documentation of the firmware protocol
+├── docs/                   upstream's documentation of the firmware protocol, screenshots
+└── .github/workflows/      builds the firmware for a release
 ```
 
 ## Building the firmware
@@ -92,6 +92,9 @@ docker run --rm -u $(id -u):$(id -g) -e HOME=/tmp -v "$PWD":/project -w /project
 
 tools/make_flash_package.py out/      # partition table, boot selector, image
 ```
+
+Releases are built the same way by `.github/workflows/release-firmware.yaml` when a tag like
+`v0.3.0-imsandli.1` is pushed.
 
 `sdkconfig.defaults.v1` selects the dual-boot layout (`CONFIG_OB_KEEP_VENDOR_APP`). The V2
 profile (`sdkconfig.defaults.v2`) is upstream's and replaces the vendor firmware.

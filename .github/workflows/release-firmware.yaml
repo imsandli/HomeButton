@@ -1,0 +1,55 @@
+# Builds the V1 dual-boot firmware and attaches it to a GitHub release.
+# Runs for tags like v0.3.0-imsandli.1 (the image then reports that tag as its version),
+# or by hand from the Actions tab (files are kept as a build artifact only).
+name: Release firmware (V1, dual boot)
+
+on:
+  push:
+    tags: ["v*-imsandli.*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # the version string comes from `git describe`
+
+      - name: Build (ESP-IDF 5.3.2)
+        run: |
+          docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD":/project -w /project/firmware \
+            espressif/idf:v5.3.2 idf.py -B build_v1 -D SDKCONFIG=build_v1/sdkconfig \
+            -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.defaults.v1" set-target esp32s3 build
+
+      - name: Collect the flash files
+        run: |
+          python3 tools/make_flash_package.py dist
+          cd dist
+          sha256sum *.bin > SHA256SUMS
+          cat SHA256SUMS
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware-v1-dual
+          path: dist/
+
+      - name: Publish the release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          body: |
+            Firmware for a Button+ V1 (no PSRAM), installed next to the vendor firmware.
+
+            | File | Write to |
+            |---|---|
+            | `partition-table.bin` | 0x8000 |
+            | `otadata-app1.bin` | 0xa000 |
+            | `homebutton.bin` | 0x210000 |
+
+            First install: all three files over USB. Later updates: `homebutton.bin` alone, over the network.
+            Read server/README.md first, in particular the note on the partition table.

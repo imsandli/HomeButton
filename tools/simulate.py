@@ -1,0 +1,80 @@
+#!/usr/bin/env python3
+"""Render an exported layout with the firmware's own UI code and write PNGs.
+
+    tools/simulate.py [export dir] [output dir]
+
+The export comes from the HA service buttonplus_panel.export (layout with current values plus
+icons). One PNG per page is written, and sim.png with all pages side by side. The simulator
+(sim/) is built on first use; rebuild with sim/build.sh after firmware changes.
+"""
+import json, os, subprocess, sys, tempfile
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+CONFIG = Path(os.environ.get("HA_CONFIG", "/config"))  # Home Assistant's config folder
+sys.path.insert(0, str(REPO / "server" / "buttonplus_panel"))
+from screenshot import Screenshot  # noqa: E402  (the server's own assembler)
+from PIL import Image  # noqa: E402
+import io, os  # noqa: E402
+
+IMAGE = "espressif/idf:v5.3.2"
+
+
+def docker(args, entrypoint):
+    user = f"{os.getuid()}:{os.getgid()}"
+    return subprocess.run(["docker", "run", "--rm", "-u", user, "-e", "HOME=/tmp", *args, "--entrypoint", entrypoint, IMAGE],
+                          capture_output=True, text=True)
+
+
+def main():
+    export = Path(sys.argv[1]) if len(sys.argv) > 1 else CONFIG / "buttonplus" / "export" / os.environ.get("PANEL", "hall")
+    out = Path(sys.argv[2]) if len(sys.argv) > 2 else CONFIG / "buttonplus" / "shots"
+    out.mkdir(parents=True, exist_ok=True)
+    if not (REPO / "sim" / "build" / "sim").exists():
+        r = docker(["-v", f"{REPO}:/project"], "/project/sim/build.sh")
+        print(r.stdout[-300:], r.stderr[-300:])
+    pages = [p["id"] for p in json.loads((export / "config.json").read_text())["payload"]["pages"]]
+    with tempfile.TemporaryDirectory() as tmp:
+        script = " ; ".join(
+            f"rm -rf /fs/* ; /project/sim/build/sim /in/config.json /in/icons /out/{p}.shot {p} > /out/{p}.json 2> /out/{p}.log"
+            for p in pages
+        )
+        (Path(tmp) / "run.sh").write_text("#!/bin/sh\n" + script + "\n")
+        os.chmod(Path(tmp) / "run.sh", 0o755)
+        r = docker(["-v", f"{REPO}:/project:ro", "-v", f"{export}:/in:ro", "-v", f"{tmp}:/out", "--tmpfs", "/fs:exec,uid=%d" % os.getuid()], "/out/run.sh")
+        if r.returncode:
+            print("simulator failed:", r.stderr[-500:])
+        images = []
+        for page in pages:
+            log = (Path(tmp) / f"{page}.log").read_text().strip()
+            stats = (Path(tmp) / f"{page}.json").read_text().strip()
+            print(page, stats)
+            if log:
+                print("  " + log.replace("\n", "\n  ")[:1500])
+            shot = Screenshot()
+            data = (Path(tmp) / f"{page}.shot").read_bytes()
+            pos = 0
+            while pos < len(data):
+                end = data.index(b"\n", pos)
+                head = json.loads(data[pos:end])
+                shot.header(head)
+                shot.pixels(data[end + 1:end + 1 + head["len"]])
+                pos = end + 1 + head["len"]
+            png = shot.png()
+            if png is None:
+                print("  no picture")
+                continue
+            (out / f"sim-{page}.png").write_bytes(png)
+            images.append(Image.open(io.BytesIO(png)))
+    if images:
+        gap = 16
+        sheet = Image.new("RGB", (sum(i.width for i in images) + gap * (len(images) - 1), max(i.height for i in images)), (90, 90, 90))
+        x = 0
+        for image in images:
+            sheet.paste(image, (x, 0))
+            x += image.width + gap
+        sheet.save(out / "sim.png")
+        print("written", out / "sim.png")
+
+
+main()

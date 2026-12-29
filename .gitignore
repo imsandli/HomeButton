@@ -30,3 +30,6 @@ orig_fw/
 
 # Local release helper skill
 .agents/skills/release-version/
+
+# Simulator build output
+sim/build/

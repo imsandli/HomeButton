@@ -71,6 +71,9 @@ async def main():
                             "slot": "bar1_l", "event_type": "short", "page": "weather", "seq": 1}})
                         log("sent device.health and btn.event")
                     continue
+                if msg.type == aiohttp.WSMsgType.BINARY:
+                    log("icon", msg.data[4:36].rstrip(b"\0").decode(), len(msg.data), "bytes") if msg.data[:4] == b"OBIC" else log("binary?", len(msg.data))
+                    continue
                 if msg.type != aiohttp.WSMsgType.TEXT:
                     log("non-text:", msg.type.name)
                     break

@@ -1,0 +1,100 @@
+/* Renders a ui.config with the firmware's own UI code and writes what each display shows.
+ *
+ *   sim <ui.config.json> <icons dir> <output file> [page id] [bars]
+ *
+ * icons dir holds OBIC frames (<asset id>.obic) as the server would send them. The output is the
+ * panel's screenshot stream: per flushed area one JSON line and the raw RGB565 pixels.
+ */
+#include <dirent.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+#include "lvgl.h"
+#include "ob_config.h"
+#include "ob_storage.h"
+#include "ob_ui.h"
+
+extern FILE *sim_shot_file;
+extern volatile int sim_shot_done;
+extern int sim_verbose;
+
+static char *read_file(const char *path, size_t *len)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f) return NULL;
+    fseek(f, 0, SEEK_END);
+    long n = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    char *buf = malloc((size_t)n + 1);
+    *len = fread(buf, 1, (size_t)n, f);
+    buf[*len] = '\0';
+    fclose(f);
+    return buf;
+}
+
+int main(int argc, char **argv)
+{
+    if (argc < 4) {
+        fprintf(stderr, "usage: sim <ui.config.json> <icons dir> <output> [page id] [bars]\n");
+        return 2;
+    }
+    sim_verbose = getenv("SIM_VERBOSE") != NULL;
+    ESP_ERROR_CHECK(ob_config_init());
+    ESP_ERROR_CHECK(ob_storage_init());
+
+    int icons = 0;
+    DIR *dir = opendir(argv[2]);
+    struct dirent *ent;
+    while (dir && (ent = readdir(dir)) != NULL) {
+        if (!strstr(ent->d_name, ".obic")) continue;
+        char src[512];
+        snprintf(src, sizeof(src), "%s/%s", argv[2], ent->d_name);
+        size_t len = 0;
+        char *frame = read_file(src, &len);
+        if (frame == NULL || len <= OB_OBIC_HDR_LEN) { free(frame); continue; }
+        const char *tmp = "/fs/sim_rx.tmp";
+        FILE *out = fopen(tmp, "wb");
+        fwrite(frame, 1, len, out);
+        fclose(out);
+        char asset[33] = {0};
+        if (ob_storage_commit_obic_file(tmp, (const uint8_t *)frame, len, asset, sizeof(asset)) == ESP_OK) icons++;
+        else fprintf(stderr, "icon rejected: %s\n", ent->d_name);
+        free(frame);
+    }
+    if (dir) closedir(dir);
+
+    size_t len = 0;
+    char *cfg = read_file(argv[1], &len);
+    if (cfg == NULL) { fprintf(stderr, "cannot read %s\n", argv[1]); return 2; }
+    if (ob_config_set_json(cfg, len) != ESP_OK) { fprintf(stderr, "firmware rejected the config\n"); return 1; }
+
+    ob_mcp_topology_t topo = {0};
+    topo.bar_count = (argc > 5) ? (uint8_t)atoi(argv[5]) : 2;
+    topo.mcp_count = (uint8_t)(topo.bar_count + 1);
+    topo.display_slot = 0;
+    for (uint8_t i = 0; i < topo.bar_count; i++) topo.bar_slots[i] = (uint8_t)(i + 1);
+    ob_ui_set_boot_context(true, "00:00:00:00:00:00", "000000000000");
+    ESP_ERROR_CHECK(ob_ui_init(&topo));
+    usleep(300 * 1000);
+    if (argc > 4 && argv[4][0]) {
+        ob_ui_post_page_switch(argv[4], 0, false);
+        usleep(300 * 1000);
+    }
+    ob_ui_post_link_status(true);
+    usleep(200 * 1000);
+
+    sim_shot_file = fopen(argv[3], "wb");
+    if (!sim_shot_file) { fprintf(stderr, "cannot write %s\n", argv[3]); return 2; }
+    ob_ui_post_screenshot();
+    for (int i = 0; i < 100 && !sim_shot_done; i++) usleep(50 * 1000);
+    fclose(sim_shot_file);
+
+    lv_mem_monitor_t mon;
+    lv_mem_monitor(&mon);
+    printf("{\"icons\":%d,\"pages\":%d,\"lvgl_heap_total\":%u,\"lvgl_heap_used\":%u,\"lvgl_heap_max_used\":%u,\"lvgl_heap_biggest_free\":%u,\"shot\":%s}\n",
+           icons, ob_config_get_page_count(), (unsigned)mon.total_size, (unsigned)(mon.total_size - mon.free_size),
+           (unsigned)mon.max_used, (unsigned)mon.free_biggest_size, sim_shot_done ? "true" : "false");
+    return sim_shot_done ? 0 : 1;
+}

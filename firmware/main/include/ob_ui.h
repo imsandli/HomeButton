@@ -73,6 +73,10 @@ esp_err_t ob_ui_post_ota_status(bool active, uint8_t pct, const char *status_tex
  * @brief Show, update, or dismiss the on-screen system info / reset overlay modal on Core 1.
  */
 esp_err_t ob_ui_post_info_modal(bool show, const char *title, const char *body);
+/**
+ * @brief Redraw every display once and send the rendered pixels to the server (screenshot).
+ */
+esp_err_t ob_ui_post_screenshot(void);
 
 #ifdef __cplusplus
 }

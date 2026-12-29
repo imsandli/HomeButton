@@ -7,6 +7,7 @@
 #include <time.h>
 #include "display_spi.h"
 #include "esp_log.h"
+#include "esp_task_wdt.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
@@ -15,6 +16,7 @@
 #include "lvgl_private.h"
 #include "ob_config.h"
 #include "ob_fonts.h"
+#include "ob_net.h"
 #include "ob_storage.h"
 #include "ws2812.h"
 
@@ -39,6 +41,7 @@ typedef enum {
     UI_MSG_SHOW_TEST_TEXT,
     UI_MSG_OTA_STATUS,
     UI_MSG_INFO_MODAL,
+    UI_MSG_SCREENSHOT,
 } ui_msg_type_t;
 
 typedef struct {
@@ -143,6 +146,9 @@ static bool s_boot_provisioned = false;
 static char s_boot_mac_colon[18] = "00:00:00:00:00:00";
 static char s_boot_mac_compact[13] = "000000000000";
 static volatile uint32_t s_flush_count = 0;
+/* Screenshot: while set, every flushed area is also sent to the server. 0 = main, 1.. = bar displays */
+static bool s_shot_active = false;
+static uint8_t s_shot_display = 0;
 
 #define OBIC_STREAM_STRIP_LINES 8
 
@@ -464,6 +470,15 @@ static void common_flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *
     }
     uint32_t w = (uint32_t)(area->x2 - area->x1 + 1);
     uint32_t h = (uint32_t)(area->y2 - area->y1 + 1);
+    if (s_shot_active) {
+        /* Before the byte swap: plain little-endian RGB565 */
+        (void)ob_net_send_shot_chunk(
+            s_shot_display,
+            (uint16_t)lv_display_get_horizontal_resolution(disp),
+            (uint16_t)lv_display_get_vertical_resolution(disp),
+            (uint16_t)area->x1, (uint16_t)area->y1, (uint16_t)area->x2, (uint16_t)area->y2,
+            px_map, (size_t)(w * h * 2U));
+    }
     lv_draw_sw_rgb565_swap(px_map, w * h);
 
     if (lv_display_is_double_buffered(disp) && !lv_display_flush_is_last(disp)) {
@@ -2490,6 +2505,28 @@ static void queue_icon_invalidation_on_core1(const char *asset_id)
     }
 }
 
+static void screenshot_on_core1(void)
+{
+    uint8_t sent = 0;
+    s_shot_active = true;
+    if (s_main_disp != NULL) {
+        s_shot_display = 0;
+        lv_obj_invalidate(lv_display_get_screen_active(s_main_disp));
+        lv_refr_now(s_main_disp);
+        sent++;
+    }
+    for (uint8_t i = 0; i < MAX_BARS_DISPLAYS; i++) {
+        if (s_bar_disps[i] == NULL) continue;
+        s_shot_display = (uint8_t)(i + 1U);
+        lv_obj_invalidate(lv_display_get_screen_active(s_bar_disps[i]));
+        lv_refr_now(s_bar_disps[i]);
+        sent++;
+        esp_task_wdt_reset();
+    }
+    s_shot_active = false;
+    (void)ob_net_send_shot_done(sent);
+}
+
 static void flush_full_render_on_core1(void)
 {
     if (s_pending_invalid_count > 0) {
@@ -2507,6 +2544,8 @@ static void ui_core1_task(void *arg)
     (void)arg;
     int64_t last_clock_ms = 0;
     int64_t deferred_icon_render_ms = 0;
+    /* Watched by the task watchdog: a UI task that stops looping restarts the panel. */
+    ESP_ERROR_CHECK_WITHOUT_ABORT(esp_task_wdt_add(NULL));
     render_full_ui_on_core1();
 
     while (1) {
@@ -2632,6 +2671,14 @@ static void ui_core1_task(void *arg)
                 render_info_modal_on_core1(msg.data.info.show, msg.data.info.title, msg.data.info.body);
                 free(msg.data.info.body);
                 break;
+            case UI_MSG_SCREENSHOT:
+                if (need_full_render) {
+                    flush_full_render_on_core1();
+                    need_full_render = false;
+                    deferred_icon_render_ms = 0;
+                }
+                screenshot_on_core1();
+                break;
             }
         }
 
@@ -2656,6 +2703,7 @@ static void ui_core1_task(void *arg)
             update_rtc_clocks();
         }
 
+        esp_task_wdt_reset();
         uint32_t delay_ms = lv_timer_handler();
         if (delay_ms < 5) delay_ms = 5;
         if (delay_ms > 30) delay_ms = 30;
@@ -2897,4 +2945,10 @@ esp_err_t ob_ui_post_info_modal(bool show, const char *title, const char *body)
         free(m.data.info.body);
     }
     return err;
+}
+
+esp_err_t ob_ui_post_screenshot(void)
+{
+    ui_msg_t msg = {.type = UI_MSG_SCREENSHOT};
+    return post_msg(&msg);
 }

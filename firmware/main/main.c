@@ -15,6 +15,7 @@
 #include "display_spi.h"
 #include "i2c_mcp23008.h"
 #include "ob_config.h"
+#include "ob_health.h"
 #include "ob_net.h"
 #include "ob_storage.h"
 #include "ob_ui.h"
@@ -416,6 +417,7 @@ void app_main(void)
         ret = nvs_flash_init();
     }
     ESP_ERROR_CHECK(ret);
+    ob_health_init();
 
     ESP_ERROR_CHECK(ob_config_init());
     ESP_ERROR_CHECK(ob_storage_init());
@@ -487,4 +489,5 @@ void app_main(void)
     };
     ESP_ERROR_CHECK(i2c_mcp23008_start_button_poller(&btn_hooks));
     ESP_ERROR_CHECK(ob_net_start(&prov_cfg, &topology));
+    ob_health_start(prov_cfg.provisioned);
 }

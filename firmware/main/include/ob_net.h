@@ -37,6 +37,25 @@ esp_err_t ob_net_publish_button_event(
  */
 esp_err_t ob_net_publish_telemetry(float temp_c, const char *active_page_id);
 
+/**
+ * @brief Send device.health (reset reason, uptime, heap, RSSI, page) to the server over WebSocket.
+ */
+esp_err_t ob_net_send_health(void);
+
+/**
+ * @brief Send one flushed area of a display as part of a screenshot: a text frame
+ *        shot.chunk with the geometry, then a binary frame with the RGB565 pixels
+ *        (little-endian, as LVGL rendered them).
+ */
+esp_err_t ob_net_send_shot_chunk(uint8_t display, uint16_t disp_w, uint16_t disp_h,
+                                 uint16_t x1, uint16_t y1, uint16_t x2, uint16_t y2,
+                                 const uint8_t *pixels, size_t len);
+
+/**
+ * @brief Tell the server that all displays of a screenshot have been sent.
+ */
+esp_err_t ob_net_send_shot_done(uint8_t displays);
+
 #ifdef __cplusplus
 }
 #endif

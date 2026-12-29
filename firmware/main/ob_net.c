@@ -19,6 +19,7 @@
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "lwip/inet.h"
 #include "mdns.h"
@@ -26,6 +27,7 @@
 #include "nvs.h"
 #include "display_spi.h"
 #include "ob_config.h"
+#include "ob_health.h"
 #include "ob_ota.h"
 #include "ob_storage.h"
 #include "ob_ui.h"
@@ -47,6 +49,18 @@ static const char *TAG = "ob_net";
 
 static EventGroupHandle_t s_wifi_eg = NULL;
 static ob_provision_cfg_t s_prov;
+/* Serialises everything we send, so the two frames of a screenshot chunk stay together. */
+static SemaphoreHandle_t s_ws_tx_lock = NULL;
+
+static bool ws_tx_take(uint32_t ms)
+{
+    return s_ws_tx_lock != NULL && xSemaphoreTake(s_ws_tx_lock, pdMS_TO_TICKS(ms)) == pdTRUE;
+}
+
+static void ws_tx_give(void)
+{
+    xSemaphoreGive(s_ws_tx_lock);
+}
 static ob_mcp_topology_t s_topology;
 static char s_mac_str[13] = {0};
 static bool s_using_eth = false;
@@ -406,6 +420,7 @@ static void send_device_hello(void)
     }
     int config_rev = ob_config_get_rev();
     cJSON_AddNumberToObject(payload, "config_rev", config_rev);
+    ob_health_fill_json(payload);
 
     char (*cached_ids)[33] = calloc(64, sizeof(*cached_ids));
     size_t cached_n = 0;
@@ -427,7 +442,10 @@ static void send_device_hello(void)
     char *text = cJSON_PrintUnformatted(root);
     cJSON_Delete(root);
     if (text != NULL) {
-        esp_websocket_client_send_text(s_ws, text, (int)strlen(text), portMAX_DELAY);
+        if (ws_tx_take(10000)) {
+            esp_websocket_client_send_text(s_ws, text, (int)strlen(text), pdMS_TO_TICKS(10000));
+            ws_tx_give();
+        }
         free(text);
     }
 }
@@ -518,6 +536,33 @@ static void handle_ws_text_frame(const char *text, size_t len)
             0,
             cJSON_IsBool(wake_j) ? cJSON_IsTrue(wake_j) : true
         );
+        cJSON_Delete(root);
+        return;
+    }
+
+    if (strcmp(msg_type, "device.screenshot") == 0) {
+        ob_ui_post_screenshot();
+        cJSON_Delete(root);
+        return;
+    }
+
+    if (strcmp(msg_type, "device.restart") == 0) {
+        cJSON_Delete(root);
+        ob_health_restart("requested");
+        return;
+    }
+
+    /* ui.leds: {"payload": {"0": "#FF8800", "3": "#000000"}} sets LEDs directly */
+    if (strcmp(msg_type, "ui.leds") == 0 && cJSON_IsObject(payload)) {
+        const cJSON *led = NULL;
+        cJSON_ArrayForEach(led, payload) {
+            ob_rgb_t rgb = {0, 0, 0};
+            int idx = (led->string != NULL) ? atoi(led->string) : -1;
+            if (idx >= 0 && idx < OB_WS2812_LED_COUNT && cJSON_IsString(led) &&
+                ob_config_parse_hex_color(led->valuestring, NULL, &rgb)) {
+                ws2812_set_led((uint8_t)idx, rgb);
+            }
+        }
         cJSON_Delete(root);
         return;
     }
@@ -990,6 +1035,7 @@ esp_err_t ob_net_start(const ob_provision_cfg_t *prov_cfg, const ob_mcp_topology
              mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
 
     s_wifi_eg = xEventGroupCreate();
+    s_ws_tx_lock = xSemaphoreCreateMutex();
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
 
@@ -1070,8 +1116,12 @@ esp_err_t ob_net_publish_button_event(
             cJSON_AddNumberToObject(payload, "seq", (double)seq);
             char *text = cJSON_PrintUnformatted(root);
             if (text != NULL) {
-                int sent = esp_websocket_client_send_text(
-                    s_ws, text, (int)strlen(text), pdMS_TO_TICKS(500));
+                int sent = -1;
+                if (ws_tx_take(500)) {
+                    sent = esp_websocket_client_send_text(
+                        s_ws, text, (int)strlen(text), pdMS_TO_TICKS(500));
+                    ws_tx_give();
+                }
                 if (sent >= 0) {
                     ws_sent = true;
                     ESP_LOGI(TAG, "Sent WS btn.event: slot=%s event=%s page=%s seq=%lu",
@@ -1168,4 +1218,105 @@ esp_err_t ob_net_publish_telemetry(float temp_c, const char *active_page_id)
     int msg_id = esp_mqtt_client_publish(s_mqtt, topic, payload, 0, 0, 0);
     free(payload);
     return (msg_id >= 0) ? ESP_OK : ESP_FAIL;
+}
+
+static esp_err_t ws_send_json_locked(cJSON *root, uint32_t timeout_ms, bool already_locked)
+{
+    char *text = cJSON_PrintUnformatted(root);
+    cJSON_Delete(root);
+    if (text == NULL) {
+        return ESP_ERR_NO_MEM;
+    }
+    int sent = -1;
+    if (s_ws != NULL && esp_websocket_client_is_connected(s_ws) && (already_locked || ws_tx_take(timeout_ms))) {
+        sent = esp_websocket_client_send_text(s_ws, text, (int)strlen(text), pdMS_TO_TICKS(timeout_ms));
+        if (!already_locked) {
+            ws_tx_give();
+        }
+    }
+    free(text);
+    return (sent >= 0) ? ESP_OK : ESP_FAIL;
+}
+
+esp_err_t ob_net_send_health(void)
+{
+    cJSON *root = cJSON_CreateObject();
+    if (root == NULL) {
+        return ESP_ERR_NO_MEM;
+    }
+    cJSON_AddNumberToObject(root, "v", 1);
+    cJSON_AddStringToObject(root, "type", "device.health");
+    cJSON *payload = cJSON_AddObjectToObject(root, "payload");
+    ob_health_fill_json(payload);
+
+    int rssi = 0;
+    if (!s_using_eth) {
+        wifi_ap_record_t ap = {0};
+        rssi = (esp_wifi_sta_get_ap_info(&ap) == ESP_OK) ? ap.rssi : 0;
+    }
+    cJSON_AddNumberToObject(payload, "rssi", rssi);
+    cJSON_AddStringToObject(payload, "ip", s_ip_str);
+
+    char page_id[32] = {0};
+    ob_config_get_page_id(ob_ui_get_active_page_index(), page_id, sizeof(page_id));
+    cJSON_AddStringToObject(payload, "page", page_id);
+
+    ob_sensors_snapshot_t snap = {0};
+    ob_sensors_get_snapshot(&snap);
+    if (snap.has_temp) {
+        cJSON_AddNumberToObject(payload, "temp_c", ((double)((int)(snap.temp_c * 100.0f))) / 100.0);
+    }
+    if (snap.has_chip_temp) {
+        cJSON_AddNumberToObject(payload, "chip_temp_c", ((double)((int)(snap.chip_temp_c * 10.0f))) / 10.0);
+    }
+    return ws_send_json_locked(root, 2000, false);
+}
+
+esp_err_t ob_net_send_shot_chunk(uint8_t display, uint16_t disp_w, uint16_t disp_h,
+                                 uint16_t x1, uint16_t y1, uint16_t x2, uint16_t y2,
+                                 const uint8_t *pixels, size_t len)
+{
+    if (s_ws == NULL || pixels == NULL || len == 0 || !esp_websocket_client_is_connected(s_ws)) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    cJSON *root = cJSON_CreateObject();
+    if (root == NULL) {
+        return ESP_ERR_NO_MEM;
+    }
+    cJSON_AddNumberToObject(root, "v", 1);
+    cJSON_AddStringToObject(root, "type", "shot.chunk");
+    cJSON *payload = cJSON_AddObjectToObject(root, "payload");
+    cJSON_AddNumberToObject(payload, "display", display);
+    cJSON_AddNumberToObject(payload, "w", disp_w);
+    cJSON_AddNumberToObject(payload, "h", disp_h);
+    cJSON_AddNumberToObject(payload, "x1", x1);
+    cJSON_AddNumberToObject(payload, "y1", y1);
+    cJSON_AddNumberToObject(payload, "x2", x2);
+    cJSON_AddNumberToObject(payload, "y2", y2);
+    cJSON_AddNumberToObject(payload, "len", (double)len);
+
+    if (!ws_tx_take(3000)) {
+        cJSON_Delete(root);
+        return ESP_ERR_TIMEOUT;
+    }
+    esp_err_t err = ws_send_json_locked(root, 3000, true);
+    if (err == ESP_OK) {
+        int sent = esp_websocket_client_send_bin(s_ws, (const char *)pixels, (int)len, pdMS_TO_TICKS(3000));
+        err = (sent >= 0) ? ESP_OK : ESP_FAIL;
+    }
+    ws_tx_give();
+    return err;
+}
+
+esp_err_t ob_net_send_shot_done(uint8_t displays)
+{
+    cJSON *root = cJSON_CreateObject();
+    if (root == NULL) {
+        return ESP_ERR_NO_MEM;
+    }
+    cJSON_AddNumberToObject(root, "v", 1);
+    cJSON_AddStringToObject(root, "type", "shot.done");
+    cJSON *payload = cJSON_AddObjectToObject(root, "payload");
+    cJSON_AddNumberToObject(payload, "displays", displays);
+    return ws_send_json_locked(root, 3000, false);
 }

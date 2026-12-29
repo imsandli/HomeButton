@@ -14,6 +14,7 @@ idf_component_register(
         "ob_ui.c"
         "ob_ota.c"
         "ob_net.c"
+        "ob_health.c"
     INCLUDE_DIRS "include" "."
     REQUIRES
         nvs_flash

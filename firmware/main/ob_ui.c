@@ -141,6 +141,8 @@ static char s_pending_invalid_icons[MAX_PENDING_INVALID_ICONS][33];
 static size_t s_pending_invalid_count = 0;
 static tracked_widget_t s_widgets[MAX_TRACKED_WIDGETS];
 static volatile int s_active_page_idx = 0;
+static ob_rgb_t s_server_led[OB_WS2812_LED_COUNT];   /* set by the server with ui.leds */
+static bool s_server_led_on[OB_WS2812_LED_COUNT];
 static bool s_link_connected = false;
 static bool s_boot_provisioned = false;
 static char s_boot_mac_colon[18] = "00:00:00:00:00:00";
@@ -1957,6 +1959,13 @@ static void render_full_ui_on_core1(void)
 
     ob_rgb_t leds[OB_WS2812_LED_COUNT];
     ob_config_resolve_leds(s_active_page_idx, leds);
+    /* LEDs the server set with ui.leds survive the page change; without this they went dark
+     * here, and whether the server's next value arrived before or after was a race. */
+    for (int i = 0; i < OB_WS2812_LED_COUNT; i++) {
+        if (s_server_led_on[i]) {
+            leds[i] = s_server_led[i];
+        }
+    }
     ws2812_set_all(leds);
 }
 
@@ -2978,6 +2987,16 @@ esp_err_t ob_ui_post_screenshot(void)
 {
     ui_msg_t msg = {.type = UI_MSG_SCREENSHOT};
     return post_msg(&msg);
+}
+
+void ob_ui_set_server_led(uint8_t idx, ob_rgb_t rgb)
+{
+    if (idx >= OB_WS2812_LED_COUNT) {
+        return;
+    }
+    s_server_led[idx] = rgb;
+    s_server_led_on[idx] = (rgb.r != 0 || rgb.g != 0 || rgb.b != 0); /* black hands the LED back to the page */
+    ws2812_set_led(idx, rgb);
 }
 
 void ob_ui_note_activity(void)

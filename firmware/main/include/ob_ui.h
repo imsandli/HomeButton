@@ -5,6 +5,7 @@
 #include "cJSON.h"
 #include "esp_err.h"
 #include "i2c_mcp23008.h"
+#include "ws2812.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -81,6 +82,12 @@ esp_err_t ob_ui_post_screenshot(void);
  * @brief Note a key press: restarts the time after which the panel returns to the first page.
  */
 void ob_ui_note_activity(void);
+
+/**
+ * @brief Set one LED from the server (ui.leds). The colour stays through page changes; black
+ *        hands the LED back to the page's own LED settings.
+ */
+void ob_ui_set_server_led(uint8_t idx, ob_rgb_t rgb);
 
 #ifdef __cplusplus
 }

@@ -591,7 +591,7 @@ static void handle_ws_text_frame(const char *text, size_t len)
             int idx = (led->string != NULL) ? atoi(led->string) : -1;
             if (idx >= 0 && idx < OB_WS2812_LED_COUNT && cJSON_IsString(led) &&
                 ob_config_parse_hex_color(led->valuestring, NULL, &rgb)) {
-                ws2812_set_led((uint8_t)idx, rgb);
+                ob_ui_set_server_led((uint8_t)idx, rgb);
             }
         }
         cJSON_Delete(root);

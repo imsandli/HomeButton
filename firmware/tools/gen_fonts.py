@@ -16,7 +16,8 @@ from PIL import Image, ImageDraw, ImageFont
 ROOT = Path(__file__).resolve().parent.parent
 FONTS_DIR = ROOT / "main" / "fonts"
 
-TARGET_CODEPOINTS = list(range(0x20, 0x7F)) + [0xB0, 0x20AC]
+# ASCII, the whole Latin-1 supplement (ä ö ü ß é à ç « » …) and the euro sign
+TARGET_CODEPOINTS = list(range(0x20, 0x7F)) + list(range(0xA0, 0x100)) + [0x20AC]
 
 FONT_SPECS = [
     ("Montserrat-Medium.ttf", "ob_font_montserrat_14", 14, 8, None),

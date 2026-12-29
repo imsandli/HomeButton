@@ -2567,7 +2567,7 @@ static const lv_font_fmt_txt_glyph_dsc_t glyph_dsc[] = {
     {.bitmap_index = 5827, .adv_w = 480, .box_w = 23, .box_h = 48, .ofs_x = 7, .ofs_y = 0}, /* U+0037 */
     {.bitmap_index = 6379, .adv_w = 480, .box_w = 28, .box_h = 48, .ofs_x = 2, .ofs_y = 0}, /* U+0038 */
     {.bitmap_index = 7051, .adv_w = 480, .box_w = 26, .box_h = 48, .ofs_x = 4, .ofs_y = 0}, /* U+0039 */
-    {.bitmap_index = 7675, .adv_w = 180, .box_w = 8, .box_h = 28, .ofs_x = 3, .ofs_y = 10}, /* U+003A */
+    {.bitmap_index = 7675, .adv_w = 176, .box_w = 8, .box_h = 28, .ofs_x = 3, .ofs_y = 10}, /* U+003A */
     {.bitmap_index = 7787, .adv_w = 480, .box_w = 22, .box_h = 27, .ofs_x = 4, .ofs_y = 0}, /* U+003D */
     {.bitmap_index = 8084, .adv_w = 480, .box_w = 28, .box_h = 46, .ofs_x = 2, .ofs_y = 2}, /* U+003F */
     {.bitmap_index = 8728, .adv_w = 480, .box_w = 28, .box_h = 48, .ofs_x = 2, .ofs_y = 0}, /* U+0041 */

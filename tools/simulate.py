@@ -3,6 +3,9 @@
 
     tools/simulate.py [--one-piece] [export dir] [output dir]
 
+The memory figures are exact for this allocator: glibc's per-thread cache of freed blocks is
+switched off, because it would count freed blocks as used.
+
 By default the layout is fed the way the server sends it to our firmware: every page separately
 (split.json), so only the visible page is in memory. --one-piece feeds the whole layout at once,
 as the original HomeButton Studio does, for comparison.
@@ -43,7 +46,7 @@ def main():
     pages = [p["id"] for p in json.loads((export / "config.json").read_text())["payload"]["pages"]]
     with tempfile.TemporaryDirectory() as tmp:
         script = " ; ".join(
-            f"rm -rf /fs/* ; {os.environ.get('SIM_ENV', '')} /project/sim/build/sim /in/{source} /in/icons /out/{p}.shot {p} > /out/{p}.json 2> /out/{p}.log"
+            f"rm -rf /fs/* ; GLIBC_TUNABLES=glibc.malloc.tcache_count=0 {os.environ.get('SIM_ENV', '')} /project/sim/build/sim /in/{source} /in/icons /out/{p}.shot {p} > /out/{p}.json 2> /out/{p}.log"
             for p in pages
         )
         (Path(tmp) / "run.sh").write_text("#!/bin/sh\n" + script + "\n")

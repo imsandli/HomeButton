@@ -1098,6 +1098,10 @@ esp_err_t ob_net_start(const ob_provision_cfg_t *prov_cfg, const ob_mcp_topology
         ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
         ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wifi_cfg));
         ESP_ERROR_CHECK(esp_wifi_start());
+        /* No power saving: the panel is mains powered, and with the default modem sleep everything
+         * the server sends waits for the access point's next beacons (pings took 0.2–3 s), which
+         * made LEDs and values lag behind a page change and slowed firmware downloads. */
+        ESP_ERROR_CHECK_WITHOUT_ABORT(esp_wifi_set_ps(WIFI_PS_NONE));
     }
 
     BaseType_t ok = xTaskCreatePinnedToCore(net_core0_task, "ob_net_c0", 4096, NULL, 4, NULL, 0);

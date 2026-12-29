@@ -18,6 +18,8 @@ static cJSON *s_root = NULL;
 static const cJSON *s_payload = NULL;
 static int s_config_rev = 0;
 
+const cJSON *ob_config_get_global_locked(void);
+
 /*
  * Split layout ("split": true in ui.config): the pages array holds only id and name of each
  * page. The content of every page lives in flash, and only the visible page is parsed into
@@ -270,6 +272,19 @@ esp_err_t ob_config_set_json(const char *json_str, size_t len)
 int ob_config_get_rev(void)
 {
     return s_config_rev;
+}
+
+int ob_config_get_home_after_s(void)
+{
+    int seconds = 0;
+    if (ob_config_lock()) {
+        const cJSON *item = cJSON_GetObjectItemCaseSensitive(ob_config_get_global_locked(), "home_after_s");
+        if (cJSON_IsNumber(item) && item->valueint > 0) {
+            seconds = item->valueint;
+        }
+        ob_config_unlock();
+    }
+    return seconds;
 }
 
 bool ob_config_lock(void)

@@ -5,6 +5,7 @@
  * A file named split.json holds the messages of a split layout as a JSON list (ui.page_data for
  * every page, then the ui.config that lists them); they go through the same functions as on the
  * panel. SIM_PATCH=<ui.patch message> applies a value patch before paging through the pages.
+ * SIM_WAIT_S=<seconds> waits on the requested page before the screenshot (return-to-start test).
  *
  * icons dir holds OBIC frames (<asset id>.obic) as the server would send them. The output is the
  * panel's screenshot stream: per flushed area one JSON line and the raw RGB565 pixels.
@@ -125,6 +126,9 @@ int main(int argc, char **argv)
     }
     ob_ui_post_link_status(true);
     usleep(200 * 1000);
+    if (getenv("SIM_WAIT_S") != NULL) {
+        usleep((useconds_t)(atof(getenv("SIM_WAIT_S")) * 1000000.0));
+    }
 
     sim_shot_file = fopen(argv[3], "wb");
     if (!sim_shot_file) { fprintf(stderr, "cannot write %s\n", argv[3]); return 2; }

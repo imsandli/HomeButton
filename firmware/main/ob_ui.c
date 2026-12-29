@@ -147,6 +147,9 @@ static char s_boot_mac_colon[18] = "00:00:00:00:00:00";
 static char s_boot_mac_compact[13] = "000000000000";
 static volatile uint32_t s_flush_count = 0;
 /* Screenshot: while set, every flushed area is also sent to the server. 0 = main, 1.. = bar displays */
+/* Return to the first page after a while without a key press (global "home_after_s") */
+static volatile uint32_t s_last_activity_s = 0;
+static int s_home_after_s = 0;
 static bool s_shot_active = false;
 static uint8_t s_shot_display = 0;
 
@@ -2560,6 +2563,8 @@ static void ui_core1_task(void *arg)
     int64_t deferred_icon_render_ms = 0;
     /* Watched by the task watchdog: a UI task that stops looping restarts the panel. */
     ESP_ERROR_CHECK_WITHOUT_ABORT(esp_task_wdt_add(NULL));
+    s_home_after_s = ob_config_get_home_after_s();
+    ob_ui_note_activity();
     render_full_ui_on_core1();
 
     while (1) {
@@ -2575,6 +2580,7 @@ static void ui_core1_task(void *arg)
                 need_full_render = true;
                 config_reloaded = true;
                 deferred_icon_render_ms = 0;
+                s_home_after_s = ob_config_get_home_after_s();
                 break;
             case UI_MSG_ICON_READY: {
                 bool handled_cover = false;
@@ -2649,6 +2655,7 @@ static void ui_core1_task(void *arg)
                     if (msg.data.page.wake) {
                         display_spi_notify_activity();
                     }
+                    ob_ui_note_activity(); /* a page that was just chosen stays for the full time */
                     need_full_render = true;
                     deferred_icon_render_ms = 0;
                 }
@@ -2698,6 +2705,12 @@ static void ui_core1_task(void *arg)
 
         int64_t now_ms = esp_timer_get_time() / 1000;
         if (!need_full_render && deferred_icon_render_ms != 0 && now_ms >= deferred_icon_render_ms) {
+            need_full_render = true;
+            deferred_icon_render_ms = 0;
+        }
+        if (s_home_after_s > 0 && s_active_page_idx != 0 &&
+            (uint32_t)(now_ms / 1000) - s_last_activity_s >= (uint32_t)s_home_after_s) {
+            s_active_page_idx = 0;
             need_full_render = true;
             deferred_icon_render_ms = 0;
         }
@@ -2965,4 +2978,9 @@ esp_err_t ob_ui_post_screenshot(void)
 {
     ui_msg_t msg = {.type = UI_MSG_SCREENSHOT};
     return post_msg(&msg);
+}
+
+void ob_ui_note_activity(void)
+{
+    s_last_activity_s = (uint32_t)(esp_timer_get_time() / 1000000LL);
 }

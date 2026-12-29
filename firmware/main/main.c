@@ -342,6 +342,7 @@ static bool has_double_binding(uint8_t slot_idx, ob_btn_side_t side, void *ctx)
 static void on_button_event(uint8_t slot_idx, ob_btn_side_t side, ob_btn_gesture_t gesture, void *ctx)
 {
     (void)ctx;
+    ob_ui_note_activity();
     int page_idx = ob_ui_get_active_page_index();
     uint8_t logical_slot = i2c_mcp23008_slot_to_logical(slot_idx);
     char slot_name[16];

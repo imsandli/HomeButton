@@ -77,6 +77,10 @@ esp_err_t ob_ui_post_info_modal(bool show, const char *title, const char *body);
  * @brief Redraw every display once and send the rendered pixels to the server (screenshot).
  */
 esp_err_t ob_ui_post_screenshot(void);
+/**
+ * @brief Note a key press: restarts the time after which the panel returns to the first page.
+ */
+void ob_ui_note_activity(void);
 
 #ifdef __cplusplus
 }

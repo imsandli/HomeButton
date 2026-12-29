@@ -31,6 +31,12 @@ esp_err_t ob_config_set_json(const char *json_str, size_t len);
 int ob_config_get_rev(void);
 
 /**
+ * @brief Seconds without a key press after which the panel returns to the first page
+ *        (global "home_after_s" in the layout); 0 = stay on the page.
+ */
+int ob_config_get_home_after_s(void);
+
+/**
  * @brief Split layout: store one page's content in flash (/fs/pages/<rev>_<index>.json).
  *        The server sends every page this way before the ui.config that lists them.
  */

@@ -49,7 +49,9 @@ assert len(L.all_patches(look)) == 1
 bad = dict(vals); bad["{{ bars }}"] = "kaputt"
 assert L.patch_messages(L.slots_for("{{ bars }}"), bad.__getitem__)[0]["payload"]["widgets"]["preis"]["bars"] == []
 # LEDs
-assert L.led_message(look) == {"v": 1, "type": "ui.leds", "payload": {"0": "#FF8800", "3": "#112233"}}
+# Full send: unassigned LEDs go along as off, so that removed ones do not stay lit.
+full = {str(n): "#000000" for n in range(13)} | {"0": "#FF8800", "3": "#112233"}
+assert L.led_message(look) == {"v": 1, "type": "ui.leds", "payload": full}
 assert L.led_message({**vals, "{{ led }}": ""}.__getitem__, [0]) == {"v": 1, "type": "ui.leds", "payload": {"0": "#000000"}}
 assert L.led_numbers_for("{{ led }}") == [0]
 # Errors

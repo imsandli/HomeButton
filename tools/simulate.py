@@ -17,7 +17,7 @@ from screenshot import Screenshot  # noqa: E402  (the server's own assembler)
 from PIL import Image  # noqa: E402
 import io, os  # noqa: E402
 
-IMAGE = "espressif/idf:v5.3.2"
+IMAGE = "buttonplus-sim:1"  # built from sim/Dockerfile: docker build -t buttonplus-sim:1 sim
 
 
 def docker(args, entrypoint):

@@ -58,7 +58,8 @@ dependencies:
       registry_url: https://components.espressif.com
       require: private
       rules:
-      - if: idf_version >=5.5 && $CONFIG{LV_USE_LZ4} == True && $CONFIG{LV_USE_LZ4_INTERNAL} == False
+      - if: idf_version >=5.5 && $CONFIG{LV_USE_LZ4} == True && $CONFIG{LV_USE_LZ4_INTERNAL}
+          == False
       version: ^1.10.0
     source:
       registry_url: https://components.espressif.com/

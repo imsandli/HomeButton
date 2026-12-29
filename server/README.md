@@ -93,6 +93,17 @@ the previous one stays; the error is shown in the `layout_error` attribute of th
 config folder and `PANEL` to the panel's name. `tools/fake_panel.py` stands in for a panel to test the server, and
 `tools/test_server_core.py` tests the layout code without Home Assistant.
 
+`server/demo/demo-layout.yaml` is a larger example with five pages (home, weather, power prices,
+heating, solar) and fixed values; the screenshots in `docs/screenshots/` are made from it:
+
+```bash
+python3 server/demo/make_demo_layout.py            # writes demo-layout.yaml
+docker exec -i homeassistant python - /config/demo-layout.yaml /config/demo-export < tools/export_layout.py
+tools/simulate.py <config folder>/demo-export out/  # PNG per page, and all pages side by side
+```
+
+The export step runs with Home Assistant's Python because the icons come from its frontend.
+
 ## Dual boot next to the vendor firmware (V1, 16 MB flash)
 
 The vendor firmware stays in `app0` with its settings; this firmware lives in `app1` and `app2`

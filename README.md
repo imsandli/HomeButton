@@ -8,6 +8,16 @@ integration: the layout is a YAML file with templates, and there is no MQTT.
 The vendor firmware stays on the panel. This firmware is installed next to it, and one service
 call switches back.
 
+![Five example pages: home, weather, power prices, heating, solar](docs/screenshots/pages.png)
+
+These pages are drawn by the firmware's own UI code in the simulator, from the demo layout in
+[server/demo/](server/demo/). Each picture shows the large display and the four key displays
+of a panel with two bars.
+
+| Weather | Power prices | Solar |
+|---|---|---|
+| ![Weather page](docs/screenshots/weather.png) | ![Power price page](docs/screenshots/power.png) | ![Solar page](docs/screenshots/solar.png) |
+
 ## What is different from upstream
 
 | | Upstream HomeButton | This fork |
@@ -57,12 +67,14 @@ Everything about installing and using it is in **[server/README.md](server/READM
 │   ├── buttonplus_panel/   the Home Assistant integration (copy of the one in use)
 │   ├── firmware/v1-dual/   prebuilt firmware for V1, dual boot
 │   ├── example-layout.yaml
+│   ├── demo/               the layout behind the screenshots, with fixed values
 │   └── README.md           installation, layout file, services, dual boot, updates
 ├── sim/                    the firmware's UI code built for the host (simulator)
 ├── tools/
 │   ├── simulate.py         render a layout export to PNG, with memory figures
 │   ├── fake_panel.py       plays a panel, to test the integration without hardware
 │   ├── test_server_core.py tests of the layout and screenshot code
+│   ├── export_layout.py    prepare a layout with fixed values for the simulator
 │   ├── make_flash_package.py   collect the three files for the first flash
 │   └── sync_server.sh      refresh server/buttonplus_panel from a Home Assistant installation
 ├── addon/                  upstream's HomeButton Studio, unchanged

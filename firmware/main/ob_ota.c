@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "esp_crt_bundle.h"
 #include "esp_http_client.h"
 #include "esp_log.h"
 #include "esp_ota_ops.h"
@@ -151,6 +152,10 @@ static void ota_worker_task(void *arg)
         .timeout_ms = 15000,
         .buffer_size = OTA_READ_BUF_BYTES,
     };
+    /* https:// needs a way to verify the server; without one esp-tls refuses to start. */
+    if (strncmp(job->url, "https://", 8) == 0) {
+        http_cfg.crt_bundle_attach = esp_crt_bundle_attach;
+    }
     esp_http_client_handle_t client = esp_http_client_init(&http_cfg);
     if (client == NULL) {
         ob_ui_post_ota_status(true, 0, "HTTP init failed");

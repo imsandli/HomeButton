@@ -153,3 +153,4 @@ esp_err_t ob_net_send_shot_chunk(uint8_t display, uint16_t w, uint16_t h, uint16
     return ESP_OK;
 }
 esp_err_t ob_net_send_shot_done(uint8_t displays) { (void)displays; sim_shot_done = 1; return ESP_OK; }
+esp_err_t ob_net_send_page_active(const char *page_id) { if (sim_verbose) fprintf(stderr, "page active: %s\n", page_id); return ESP_OK; }

@@ -31,6 +31,19 @@ esp_err_t ob_config_set_json(const char *json_str, size_t len);
 int ob_config_get_rev(void);
 
 /**
+ * @brief Split layout: store one page's content in flash (/fs/pages/<rev>_<index>.json).
+ *        The server sends every page this way before the ui.config that lists them.
+ */
+esp_err_t ob_config_store_page(int rev, int index, const cJSON *page);
+
+/**
+ * @brief Split layout: make sure the content of page_idx is in memory and no other page's is.
+ *        A page that received value patches is written back to flash before it is dropped.
+ *        No-op for a layout that came as one piece. Returns true if another page was loaded.
+ */
+bool ob_config_activate_page(int page_idx);
+
+/**
  * @brief Return number of pages in active ui.config, and resolve page index by id.
  */
 int ob_config_get_page_count(void);

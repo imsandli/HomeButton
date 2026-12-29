@@ -421,6 +421,7 @@ static void send_device_hello(void)
     int config_rev = ob_config_get_rev();
     cJSON_AddNumberToObject(payload, "config_rev", config_rev);
     ob_health_fill_json(payload);
+    cJSON_AddBoolToObject(payload, "split_pages", true); /* we accept ui.page_data + split ui.config */
 
     char (*cached_ids)[33] = calloc(64, sizeof(*cached_ids));
     size_t cached_n = 0;
@@ -496,6 +497,23 @@ static void handle_ws_text_frame(const char *text, size_t len)
         ob_ota_confirm_valid_image();
         ob_ui_post_link_status(true);
         cJSON_Delete(root);
+        char active_id[32] = {0};
+        if (ob_config_get_page_id(ob_ui_get_active_page_index(), active_id, sizeof(active_id))) {
+            (void)ob_net_send_page_active(active_id);
+        }
+        return;
+    }
+
+    /* One page of a split layout: goes to flash, not into memory */
+    if (strcmp(msg_type, "ui.page_data") == 0 && cJSON_IsObject(payload)) {
+        const cJSON *rev_j = cJSON_GetObjectItemCaseSensitive(payload, "rev");
+        const cJSON *idx_j = cJSON_GetObjectItemCaseSensitive(payload, "index");
+        const cJSON *page_j = cJSON_GetObjectItemCaseSensitive(payload, "page");
+        if (cJSON_IsNumber(rev_j) && cJSON_IsNumber(idx_j)) {
+            ob_ui_post_sync_receiving();
+            ESP_ERROR_CHECK_WITHOUT_ABORT(ob_config_store_page(rev_j->valueint, idx_j->valueint, page_j));
+        }
+        cJSON_Delete(root);
         return;
     }
 
@@ -508,15 +526,16 @@ static void handle_ws_text_frame(const char *text, size_t len)
     if (strcmp(msg_type, "ui.config") == 0) {
         ob_ui_post_sync_receiving();
         cJSON_Delete(root);
-        esp_err_t save_err = ob_storage_save_config_json(text, len);
-        if (save_err != ESP_OK) {
-            ESP_LOGE(TAG, "Failed saving ui.config to storage (%s); applying in-memory config anyway",
-                     esp_err_to_name(save_err));
-        }
+        /* Apply first: a layout the firmware rejects must not replace the stored one. */
         esp_err_t cfg_err = ob_config_set_json(text, len);
         if (cfg_err != ESP_OK) {
             ESP_LOGE(TAG, "Failed applying ui.config in memory (%s)", esp_err_to_name(cfg_err));
         } else {
+            esp_err_t save_err = ob_storage_save_config_json(text, len);
+            if (save_err != ESP_OK) {
+                ESP_LOGE(TAG, "Failed saving ui.config to storage (%s); it is active until the next restart",
+                         esp_err_to_name(save_err));
+            }
             ob_ui_post_reload_config();
         }
         return;
@@ -1319,4 +1338,21 @@ esp_err_t ob_net_send_shot_done(uint8_t displays)
     cJSON *payload = cJSON_AddObjectToObject(root, "payload");
     cJSON_AddNumberToObject(payload, "displays", displays);
     return ws_send_json_locked(root, 3000, false);
+}
+
+esp_err_t ob_net_send_page_active(const char *page_id)
+{
+    if (page_id == NULL || s_ws == NULL || !esp_websocket_client_is_connected(s_ws)) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    cJSON *root = cJSON_CreateObject();
+    if (root == NULL) {
+        return ESP_ERR_NO_MEM;
+    }
+    cJSON_AddNumberToObject(root, "v", 1);
+    cJSON_AddStringToObject(root, "type", "ui.page_active");
+    cJSON *payload = cJSON_AddObjectToObject(root, "payload");
+    cJSON_AddStringToObject(payload, "page", page_id);
+    cJSON_AddNumberToObject(payload, "config_rev", ob_config_get_rev());
+    return ws_send_json_locked(root, 2000, false);
 }

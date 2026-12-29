@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 """Render an exported layout with the firmware's own UI code and write PNGs.
 
-    tools/simulate.py [export dir] [output dir]
+    tools/simulate.py [--one-piece] [export dir] [output dir]
+
+By default the layout is fed the way the server sends it to our firmware: every page separately
+(split.json), so only the visible page is in memory. --one-piece feeds the whole layout at once,
+as the original HomeButton Studio does, for comparison.
 
 The export comes from the HA service buttonplus_panel.export (layout with current values plus
 icons). One PNG per page is written, and sim.png with all pages side by side. The simulator
@@ -27,8 +31,11 @@ def docker(args, entrypoint):
 
 
 def main():
-    export = Path(sys.argv[1]) if len(sys.argv) > 1 else CONFIG / "buttonplus" / "export" / os.environ.get("PANEL", "hall")
-    out = Path(sys.argv[2]) if len(sys.argv) > 2 else CONFIG / "buttonplus" / "shots"
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    one_piece = "--one-piece" in sys.argv or not ((Path(args[0]) if args else CONFIG / "buttonplus" / "export" / os.environ.get("PANEL", "hall")) / "split.json").exists()
+    source = "config.json" if one_piece else "split.json"
+    export = Path(args[0]) if len(args) > 0 else CONFIG / "buttonplus" / "export" / os.environ.get("PANEL", "hall")
+    out = Path(args[1]) if len(args) > 1 else CONFIG / "buttonplus" / "shots"
     out.mkdir(parents=True, exist_ok=True)
     if not (REPO / "sim" / "build" / "sim").exists():
         r = docker(["-v", f"{REPO}:/project"], "/project/sim/build.sh")
@@ -36,7 +43,7 @@ def main():
     pages = [p["id"] for p in json.loads((export / "config.json").read_text())["payload"]["pages"]]
     with tempfile.TemporaryDirectory() as tmp:
         script = " ; ".join(
-            f"rm -rf /fs/* ; /project/sim/build/sim /in/config.json /in/icons /out/{p}.shot {p} > /out/{p}.json 2> /out/{p}.log"
+            f"rm -rf /fs/* ; {os.environ.get('SIM_ENV', '')} /project/sim/build/sim /in/{source} /in/icons /out/{p}.shot {p} > /out/{p}.json 2> /out/{p}.log"
             for p in pages
         )
         (Path(tmp) / "run.sh").write_text("#!/bin/sh\n" + script + "\n")

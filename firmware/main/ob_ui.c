@@ -1875,6 +1875,20 @@ static void render_full_ui_on_core1(void)
         s_active_page_idx = 0;
     }
 
+    /* Split layout: bring the visible page into memory, and tell the server which page it is
+     * so it sends value updates for that page only. */
+    static int s_reported_page = -1;
+    static int s_reported_rev = 0;
+    bool page_loaded = ob_config_activate_page(s_active_page_idx);
+    if (page_loaded || s_reported_page != s_active_page_idx || s_reported_rev != ob_config_get_rev()) {
+        s_reported_page = s_active_page_idx;
+        s_reported_rev = ob_config_get_rev();
+        char active_id[32] = {0};
+        if (ob_config_get_page_id(s_active_page_idx, active_id, sizeof(active_id))) {
+            (void)ob_net_send_page_active(active_id);
+        }
+    }
+
     /* Detach LVGL image widgets before pruning V1 icon SRAM so no dangling pointers exist. */
     detach_all_lv_images_on_core1();
 

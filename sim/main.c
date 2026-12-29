@@ -1,6 +1,10 @@
 /* Renders a ui.config with the firmware's own UI code and writes what each display shows.
  *
- *   sim <ui.config.json> <icons dir> <output file> [page id] [bars]
+ *   sim <ui.config.json | split.json> <icons dir> <output file> [page id] [bars]
+ *
+ * A file named split.json holds the messages of a split layout as a JSON list (ui.page_data for
+ * every page, then the ui.config that lists them); they go through the same functions as on the
+ * panel. SIM_PATCH=<ui.patch message> applies a value patch before paging through the pages.
  *
  * icons dir holds OBIC frames (<asset id>.obic) as the server would send them. The output is the
  * panel's screenshot stream: per flushed area one JSON line and the raw RGB565 pixels.
@@ -71,7 +75,27 @@ int main(int argc, char **argv)
     size_t len = 0;
     char *cfg = read_file(argv[1], &len);
     if (cfg == NULL) { fprintf(stderr, "cannot read %s\n", argv[1]); return 2; }
-    if (ob_config_set_json(cfg, len) != ESP_OK) { fprintf(stderr, "firmware rejected the config\n"); return 1; }
+    if (strstr(argv[1], "split.json") != NULL) {
+        cJSON *list = cJSON_ParseWithLength(cfg, len);
+        const cJSON *msg = NULL;
+        int accepted = 0;
+        cJSON_ArrayForEach(msg, list) {
+            const cJSON *type = cJSON_GetObjectItemCaseSensitive(msg, "type");
+            const cJSON *payload = cJSON_GetObjectItemCaseSensitive(msg, "payload");
+            if (!cJSON_IsString(type)) continue;
+            if (strcmp(type->valuestring, "ui.page_data") == 0) {
+                ob_config_store_page(cJSON_GetObjectItemCaseSensitive(payload, "rev")->valueint,
+                                     cJSON_GetObjectItemCaseSensitive(payload, "index")->valueint,
+                                     cJSON_GetObjectItemCaseSensitive(payload, "page"));
+            } else if (strcmp(type->valuestring, "ui.config") == 0) {
+                char *text = cJSON_PrintUnformatted(msg);
+                accepted = (ob_config_set_json(text, strlen(text)) == ESP_OK);
+                free(text);
+            }
+        }
+        cJSON_Delete(list);
+        if (!accepted) { fprintf(stderr, "firmware rejected the split config\n"); return 1; }
+    } else if (ob_config_set_json(cfg, len) != ESP_OK) { fprintf(stderr, "firmware rejected the config\n"); return 1; }
     free(cfg);
     unsigned heap_config = (unsigned)mallinfo().uordblks;
 
@@ -83,6 +107,12 @@ int main(int argc, char **argv)
     ob_ui_set_boot_context(true, "00:00:00:00:00:00", "000000000000");
     ESP_ERROR_CHECK(ob_ui_init(&topo));
     usleep(300 * 1000);
+    const char *patch = getenv("SIM_PATCH");
+    if (patch != NULL && patch[0]) {
+        cJSON *p = cJSON_Parse(patch);
+        if (p != NULL) ob_ui_post_patch(p);
+        usleep(200 * 1000);
+    }
     /* Visit every page once, as someone paging through would, so the peak covers all of them. */
     int page_count = ob_config_get_page_count();
     for (int i = 1; i <= page_count; i++) {

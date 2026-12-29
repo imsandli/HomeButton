@@ -6,7 +6,9 @@ Run inside the HA container (it has aiohttp and can read the token):
 
     docker exec -i -e SECONDS=60 homeassistant python - < tools/fake_panel.py
 
-Prints one line per message. SECONDS = how long to stay connected, REV = config_rev to claim.
+Prints one line per message. SECONDS = how long to stay connected, REV = config_rev to claim,
+SPLIT=1 = behave like our firmware: accept a split layout and report the visible page (PAGE, or the
+first one) so the server sends only that page's values.
 """
 import asyncio, hashlib, json, os, struct, sys, time
 
@@ -16,6 +18,8 @@ URL = os.environ.get("URL", "http://127.0.0.1:8123/api/buttonplus_panel/ws")
 MAC = os.environ.get("MAC", "aabbccddeeff")
 SECONDS = float(os.environ.get("SECONDS", "20"))
 REV = int(os.environ.get("REV", "0"))
+SPLIT = os.environ.get("SPLIT") == "1"
+PAGE = os.environ.get("PAGE", "")
 TOKEN = os.environ.get("TOKEN") or json.load(open("/config/.storage/buttonplus_panel"))["data"]["tokens"][MAC]
 T0 = time.time()
 
@@ -26,6 +30,7 @@ def log(*parts):
 
 def hello(token, rev):
     return {"v": 1, "type": "device.hello", "payload": {
+        **({"split_pages": True} if SPLIT else {}),
         "mac": MAC, "token": token, "firmware_version": "fake", "board": "v1", "psram_free": 0, "bar_count": 2,
         "config_rev": rev, "cached_icons": [], "reset_reason": "task_watchdog", "watchdog_reason": "",
         "watchdog_restarts": 0, "uptime_s": 3, "heap_free": 150000, "heap_min": 120000, "heap_largest": 90000}}
@@ -79,7 +84,13 @@ async def main():
                     break
                 data = json.loads(msg.data)
                 kind, payload = data.get("type"), data.get("payload") or {}
-                if kind == "ui.config":
+                if kind == "ui.page_data":
+                    log("ui.page_data index", payload["index"], payload["page"]["id"], len(msg.data), "bytes")
+                elif kind == "ui.config" and payload.get("split"):
+                    log("ui.config (split) rev", payload["config_rev"], "bytes", len(msg.data), "pages", payload["pages"])
+                    await ws.send_json({"v": 1, "type": "ui.page_active", "payload": {
+                        "page": PAGE or payload["pages"][0]["id"], "config_rev": payload["config_rev"]}})
+                elif kind == "ui.config":
                     text = json.dumps(payload, ensure_ascii=False)
                     start = payload["pages"][0]
                     values = {w["id"]: (w.get("value") or w.get("text")) for w in start["main"]["widgets"] if "value" in w or "text" in w}

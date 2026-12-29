@@ -29,6 +29,12 @@ w = p["pages"][0]["main"]["widgets"]
 assert w[0]["value"] == "3.5" and w[1]["text"] == {"text": "dull", "size": 18} and w[2]["bars"] == [{"v": 1, "c": "#ff0000"}]
 assert p["pages"][0]["bars"] == {"bar1_l": {"label": "Licht", "sub": "3.5"}, "bar1_r": None}
 assert p["global"]["buttons"]["main_r"]["short"]["local"] == "page_next"
+# split layout: pages one by one, the list last
+sm = L.split_messages(look)
+assert [m["type"] for m in sm] == ["ui.page_data", "ui.page_data", "ui.config"]
+assert sm[0]["payload"]["rev"] == L.rev and sm[0]["payload"]["index"] == 0 and sm[0]["payload"]["page"] == p["pages"][0]
+assert sm[2]["payload"] == {"config_rev": L.rev, "split": True, "global": p["global"], "pages": [{"id": "start", "name": "Start"}, {"id": "weather"}]}
+assert set(L.slots_of_page("start")) == set(L.slots) and L.slots_of_page("weather") == []
 # rev: independent of values and LEDs, dependent on the structure
 assert Layout(json.loads(json.dumps(raw))).rev == L.rev
 raw2 = json.loads(json.dumps(raw)); raw2["pages"][0]["name"] = "Anders"

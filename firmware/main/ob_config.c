@@ -1,8 +1,11 @@
 #include "ob_config.h"
 
+#include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
@@ -14,6 +17,165 @@ static SemaphoreHandle_t s_cfg_mutex = NULL;
 static cJSON *s_root = NULL;
 static const cJSON *s_payload = NULL;
 static int s_config_rev = 0;
+
+/*
+ * Split layout ("split": true in ui.config): the pages array holds only id and name of each
+ * page. The content of every page lives in flash, and only the visible page is parsed into
+ * memory, so memory use does not grow with the number of pages.
+ */
+#define OB_PAGES_DIR "/fs/pages"
+static bool s_split = false;
+static int s_loaded_page = -1;    /* index of the page whose content is in memory */
+static bool s_page_dirty = false; /* that page got value patches since it was loaded */
+
+static void page_path(char *out, size_t out_sz, int rev, int index)
+{
+    snprintf(out, out_sz, OB_PAGES_DIR "/%d_%d.json", rev, index);
+}
+
+static esp_err_t write_page_file(int rev, int index, const cJSON *page)
+{
+    char *text = cJSON_PrintUnformatted(page);
+    if (text == NULL) {
+        return ESP_ERR_NO_MEM;
+    }
+    char path[48], tmp[56];
+    page_path(path, sizeof(path), rev, index);
+    snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+    mkdir(OB_PAGES_DIR, 0755);
+    esp_err_t err = ESP_FAIL;
+    FILE *f = fopen(tmp, "wb");
+    if (f != NULL) {
+        size_t len = strlen(text);
+        bool ok = (fwrite(text, 1, len, f) == len);
+        ok = (fclose(f) == 0) && ok;
+        if (ok && rename(tmp, path) == 0) {
+            err = ESP_OK;
+        } else {
+            remove(tmp);
+        }
+    }
+    free(text);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "Failed writing %s", path);
+    }
+    return err;
+}
+
+static cJSON *read_page_file(int rev, int index)
+{
+    char path[48];
+    page_path(path, sizeof(path), rev, index);
+    FILE *f = fopen(path, "rb");
+    if (f == NULL) {
+        return NULL;
+    }
+    cJSON *page = NULL;
+    if (fseek(f, 0, SEEK_END) == 0) {
+        long size = ftell(f);
+        if (size > 0 && size < 128 * 1024 && fseek(f, 0, SEEK_SET) == 0) {
+            char *text = malloc((size_t)size);
+            if (text != NULL && fread(text, 1, (size_t)size, f) == (size_t)size) {
+                page = cJSON_ParseWithLength(text, (size_t)size);
+            }
+            free(text);
+        }
+    }
+    fclose(f);
+    if (page != NULL && !cJSON_IsObject(page)) {
+        cJSON_Delete(page);
+        page = NULL;
+    }
+    return page;
+}
+
+static bool page_file_exists(int rev, int index)
+{
+    char path[48];
+    page_path(path, sizeof(path), rev, index);
+    struct stat st;
+    return stat(path, &st) == 0 && st.st_size > 0;
+}
+
+/* Remove page files of other layout revisions. */
+static void prune_page_files(int keep_rev)
+{
+    char prefix[16];
+    int plen = snprintf(prefix, sizeof(prefix), "%d_", keep_rev);
+    DIR *dir = opendir(OB_PAGES_DIR);
+    if (dir == NULL) {
+        return;
+    }
+    struct dirent *ent;
+    while ((ent = readdir(dir)) != NULL) {
+        if (ent->d_name[0] == '.' || strncmp(ent->d_name, prefix, (size_t)plen) == 0) {
+            continue;
+        }
+        char path[300];
+        snprintf(path, sizeof(path), OB_PAGES_DIR "/%s", ent->d_name);
+        remove(path);
+    }
+    closedir(dir);
+}
+
+esp_err_t ob_config_store_page(int rev, int index, const cJSON *page)
+{
+    if (rev <= 0 || index < 0 || !cJSON_IsObject(page)) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    return write_page_file(rev, index, page);
+}
+
+/* Only id and name stay in memory for a page that is not visible. */
+static cJSON *make_page_stub(const cJSON *page)
+{
+    cJSON *stub = cJSON_CreateObject();
+    if (stub == NULL) {
+        return NULL;
+    }
+    static const char *const keep[] = {"id", "name"};
+    for (size_t i = 0; i < sizeof(keep) / sizeof(keep[0]); i++) {
+        const cJSON *item = cJSON_GetObjectItemCaseSensitive(page, keep[i]);
+        if (cJSON_IsString(item) && item->valuestring != NULL) {
+            cJSON_AddStringToObject(stub, keep[i], item->valuestring);
+        }
+    }
+    return stub;
+}
+
+bool ob_config_activate_page(int page_idx)
+{
+    bool changed = false;
+    if (!ob_config_lock()) {
+        return false;
+    }
+    cJSON *pages = s_split ? cJSON_GetObjectItemCaseSensitive(s_payload, "pages") : NULL;
+    int count = cJSON_IsArray(pages) ? cJSON_GetArraySize(pages) : 0;
+    if (page_idx >= 0 && page_idx < count && page_idx != s_loaded_page) {
+        if (s_loaded_page >= 0 && s_loaded_page < count) {
+            cJSON *old = cJSON_GetArrayItem(pages, s_loaded_page);
+            if (s_page_dirty) {
+                (void)write_page_file(s_config_rev, s_loaded_page, old);
+            }
+            cJSON *stub = make_page_stub(old);
+            if (stub != NULL) {
+                cJSON_ReplaceItemInArray(pages, s_loaded_page, stub);
+            }
+        }
+        s_loaded_page = -1;
+        s_page_dirty = false;
+        cJSON *page = read_page_file(s_config_rev, page_idx);
+        if (page != NULL) {
+            cJSON_ReplaceItemInArray(pages, page_idx, page);
+            s_loaded_page = page_idx;
+            changed = true;
+        } else {
+            ESP_LOGE(TAG, "Page %d of layout %d is missing in flash", page_idx, s_config_rev);
+        }
+    }
+    ob_config_unlock();
+    return changed;
+}
 
 #if CONFIG_SPIRAM
 static void *psram_cjson_malloc(size_t sz)
@@ -67,6 +229,20 @@ esp_err_t ob_config_set_json(const char *json_str, size_t len)
     const cJSON *rev = cJSON_GetObjectItemCaseSensitive(payload, "config_rev");
     int next_rev = cJSON_IsNumber(rev) ? rev->valueint : 1;
 
+    /* A split layout is only adopted once every page it lists is in flash. */
+    bool split = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(payload, "split"));
+    if (split) {
+        const cJSON *pages = cJSON_GetObjectItemCaseSensitive(payload, "pages");
+        int n = cJSON_IsArray(pages) ? cJSON_GetArraySize(pages) : 0;
+        for (int i = 0; i < n; i++) {
+            if (!page_file_exists(next_rev, i)) {
+                ESP_LOGE(TAG, "Split ui.config rev %d rejected: page %d is not in flash", next_rev, i);
+                cJSON_Delete(parsed);
+                return ESP_ERR_NOT_FOUND;
+            }
+        }
+    }
+
     if (xSemaphoreTake(s_cfg_mutex, pdMS_TO_TICKS(500)) != pdTRUE) {
         cJSON_Delete(parsed);
         return ESP_ERR_TIMEOUT;
@@ -78,7 +254,13 @@ esp_err_t ob_config_set_json(const char *json_str, size_t len)
     s_root = parsed;
     s_payload = payload;
     s_config_rev = next_rev;
+    s_split = split;
+    s_loaded_page = -1;
+    s_page_dirty = false;
     xSemaphoreGive(s_cfg_mutex);
+    if (split) {
+        prune_page_files(next_rev);
+    }
 
     ESP_LOGI(TAG, "Activated ui.config (config_rev=%d, pages=%d)",
              next_rev, ob_config_get_page_count());
@@ -499,6 +681,18 @@ static cJSON *find_layer_locked(const char *page_id)
     return NULL;
 }
 
+/* A patched page of a split layout must be written back before it leaves memory. */
+static void mark_dirty_locked(const cJSON *layer)
+{
+    if (!s_split || layer == NULL || s_loaded_page < 0) {
+        return;
+    }
+    const cJSON *pages = cJSON_GetObjectItemCaseSensitive(s_payload, "pages");
+    if (cJSON_GetArrayItem(pages, s_loaded_page) == layer) {
+        s_page_dirty = true;
+    }
+}
+
 static void replace_or_add_json_item(cJSON *obj, const char *key, cJSON *item)
 {
     if (obj == NULL || key == NULL || item == NULL) {
@@ -581,6 +775,7 @@ void ob_config_patch_bar_slot(const char *page_id, const char *slot_name, const 
     }
 
     cJSON *layer = find_layer_locked(page_id);
+    mark_dirty_locked(layer);
     cJSON *bars = cJSON_GetObjectItemCaseSensitive(layer, "bars");
     cJSON *slot_obj = cJSON_GetObjectItemCaseSensitive(bars, slot_name);
     if (cJSON_IsObject(slot_obj)) {
@@ -606,6 +801,7 @@ void ob_config_patch_widget(const char *page_id, const char *widget_id, const cJ
     }
 
     cJSON *layer = find_layer_locked(page_id);
+    mark_dirty_locked(layer);
     cJSON *main_obj = cJSON_GetObjectItemCaseSensitive(layer, "main");
     cJSON *widgets = cJSON_GetObjectItemCaseSensitive(main_obj, "widgets");
     int n = cJSON_IsArray(widgets) ? cJSON_GetArraySize(widgets) : 0;

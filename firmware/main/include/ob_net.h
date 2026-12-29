@@ -56,6 +56,11 @@ esp_err_t ob_net_send_shot_chunk(uint8_t display, uint16_t disp_w, uint16_t disp
  */
 esp_err_t ob_net_send_shot_done(uint8_t displays);
 
+/**
+ * @brief Tell the server which page is visible (ui.page_active), so it can send that page's values.
+ */
+esp_err_t ob_net_send_page_active(const char *page_id);
+
 #ifdef __cplusplus
 }
 #endif

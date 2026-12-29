@@ -1,4 +1,4 @@
-/* Auto-generated LVGL 9 font from 7segment.ttf (size=24, bpp=4, glyphs=79). */
+/* Auto-generated LVGL 9 font from 7segment.ttf (size=24, bpp=4, glyphs=84). */
 #include "lvgl.h"
 #include <stddef.h>
 #include <stdint.h>
@@ -387,7 +387,12 @@ static LV_ATTRIBUTE_LARGE_CONST const uint8_t glyph_bitmap[] = {
     0xff, 0x77, 0x00, 0xb5, 0xdf, 0xff, 0xd9, 0xf2, 0x1f, 0xe1, 0x00, 0x00, 0xef, 0x32, 0xff, 0x20,
     0x00, 0x1f, 0xf3, 0x3f, 0xf1, 0x00, 0x02, 0xff, 0x24, 0xff, 0x00, 0x00, 0x3f, 0xf1, 0x5f, 0xe0,
     0x00, 0x04, 0xff, 0x06, 0xfb, 0x00, 0x00, 0x3f, 0xe0, 0x28, 0x9f, 0xff, 0xfd, 0x76, 0x00, 0x19,
-    0xff, 0xff, 0xc3, 0x00,
+    0xff, 0xff, 0xc3, 0x00, 0x18, 0xff, 0xff, 0xd3, 0x19, 0xff, 0xff, 0xc3, 0x18, 0xff, 0xff, 0xd3,
+    0x19, 0xff, 0xff, 0xc3, 0x00, 0x00, 0x0b, 0x30, 0x1f, 0xe1, 0x2f, 0xf2, 0x3f, 0xf1, 0x4f, 0xf0,
+    0x5f, 0xe0, 0x6f, 0xb0, 0x27, 0x00, 0x00, 0x00, 0x00, 0x00, 0x27, 0x00, 0xb3, 0x00, 0x00, 0x08,
+    0xf2, 0x1f, 0xe1, 0x00, 0x00, 0xef, 0x32, 0xff, 0x20, 0x00, 0x1f, 0xf3, 0x3f, 0xf1, 0x00, 0x02,
+    0xff, 0x24, 0xff, 0x00, 0x00, 0x3f, 0xf1, 0x5f, 0xe0, 0x00, 0x04, 0xff, 0x06, 0xfb, 0x00, 0x00,
+    0x3f, 0xe0, 0x27, 0x00, 0x00, 0x00, 0x46, 0x00, 0x18, 0xff, 0xff, 0xd3, 0x19, 0xff, 0xff, 0xc3,
 };
 
 static const lv_font_fmt_txt_glyph_dsc_t glyph_dsc[] = {
@@ -471,18 +476,23 @@ static const lv_font_fmt_txt_glyph_dsc_t glyph_dsc[] = {
     {.bitmap_index = 5910, .adv_w = 176, .box_w = 11, .box_h = 18, .ofs_x = 1, .ofs_y = 0}, /* U+007A */
     {.bitmap_index = 6009, .adv_w = 176, .box_w = 4, .box_h = 18, .ofs_x = 1, .ofs_y = 0}, /* U+007C */
     {.bitmap_index = 6045, .adv_w = 176, .box_w = 11, .box_h = 10, .ofs_x = 1, .ofs_y = 8}, /* U+00B0 */
+    {.bitmap_index = 6100, .adv_w = 176, .box_w = 8, .box_h = 2, .ofs_x = 2, .ofs_y = 8}, /* U+2013 */
+    {.bitmap_index = 6108, .adv_w = 176, .box_w = 8, .box_h = 2, .ofs_x = 2, .ofs_y = 8}, /* U+2014 */
+    {.bitmap_index = 6116, .adv_w = 176, .box_w = 4, .box_h = 9, .ofs_x = 1, .ofs_y = 9}, /* U+2032 */
+    {.bitmap_index = 6134, .adv_w = 176, .box_w = 11, .box_h = 9, .ofs_x = 1, .ofs_y = 9}, /* U+2033 */
+    {.bitmap_index = 6184, .adv_w = 176, .box_w = 8, .box_h = 2, .ofs_x = 2, .ofs_y = 8}, /* U+2212 */
 };
 
-static const uint16_t unicode_list_sparse[] = {0, 2, 7, 8, 9, 12, 13, 14, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 29, 31, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 61, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 92, 144};
+static const uint16_t unicode_list_sparse[] = {0, 2, 7, 8, 9, 12, 13, 14, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 29, 31, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 61, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 92, 144, 8179, 8180, 8210, 8211, 8690};
 
 static const lv_font_fmt_txt_cmap_t cmaps[] = {
     {
         .range_start = 32,
-        .range_length = 145,
+        .range_length = 8691,
         .glyph_id_start = 1,
         .unicode_list = unicode_list_sparse,
         .glyph_id_ofs_list = NULL,
-        .list_length = 79,
+        .list_length = 84,
         .type = LV_FONT_FMT_TXT_CMAP_SPARSE_TINY,
     },
 };

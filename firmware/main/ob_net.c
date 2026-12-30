@@ -452,8 +452,74 @@ static void send_device_hello(void)
     }
 }
 
+/* End of the JSON value that starts at p (an object): the index after its closing brace, or 0. */
+static size_t json_object_end(const char *p, size_t len)
+{
+    int depth = 0;
+    bool in_string = false;
+    for (size_t i = 0; i < len; i++) {
+        char c = p[i];
+        if (in_string) {
+            if (c == '\\') {
+                i++;
+            } else if (c == '"') {
+                in_string = false;
+            }
+        } else if (c == '"') {
+            in_string = true;
+        } else if (c == '{' || c == '[') {
+            depth++;
+        } else if (c == '}' || c == ']') {
+            if (--depth == 0) {
+                return i + 1;
+            }
+        }
+    }
+    return 0;
+}
+
+/*
+ * ui.page_data without building a tree: the page goes to flash as the text it arrived as. Parsing
+ * it and printing it again cost about 35 KB for a moment, on top of the visible page and the TLS
+ * link, and that moment was the lowest point of the free heap (18 KB) during a layout reload.
+ * Returns false when the message does not look as expected; the caller then parses it as before.
+ */
+static bool store_page_data_raw(const char *text, size_t len)
+{
+    /* as the server writes it: {"v":1,"type":"ui.page_data","payload":{"rev":R,"index":I,"page":{…}}} */
+    static const char head[] = "\"type\":\"ui.page_data\",\"payload\":{\"rev\":";
+    if (len < 96 || len > 96 * 1024) {
+        return false;
+    }
+    char start[96];
+    memcpy(start, text, sizeof(start) - 1);
+    start[sizeof(start) - 1] = '\0';
+    const char *h = strstr(start, head);
+    if (h == NULL) {
+        return false;
+    }
+    int rev = 0, index = 0, used = 0;
+    if (sscanf(h + sizeof(head) - 1, "%d,\"index\":%d,\"page\":%n", &rev, &index, &used) != 2 || used == 0) {
+        return false;
+    }
+    size_t off = (size_t)(h - start) + sizeof(head) - 1 + (size_t)used;
+    if (off >= len || text[off] != '{') {
+        return false;
+    }
+    size_t page_len = json_object_end(text + off, len - off);
+    if (page_len == 0) {
+        return false;
+    }
+    ob_ui_post_sync_receiving();
+    ESP_ERROR_CHECK_WITHOUT_ABORT(ob_config_store_page_text(rev, index, text + off, page_len));
+    return true;
+}
+
 static void handle_ws_text_frame(const char *text, size_t len)
 {
+    if (store_page_data_raw(text, len)) {
+        return;
+    }
     cJSON *root = cJSON_ParseWithLength(text, len);
     if (root == NULL) {
         size_t preview_len = (len < 120U) ? len : 120U;
@@ -583,15 +649,26 @@ static void handle_ws_text_frame(const char *text, size_t len)
         return;
     }
 
-    /* ui.leds: {"payload": {"0": "#FF8800", "3": "#000000"}} sets LEDs directly */
+    /* ui.leds: {"payload": {"0": "#FF8800", "3": "#000000", "5": "#FF0000 blink"}} sets LEDs
+     * directly; after the colour an effect may follow: blink or pulse. */
     if (strcmp(msg_type, "ui.leds") == 0 && cJSON_IsObject(payload)) {
         const cJSON *led = NULL;
         cJSON_ArrayForEach(led, payload) {
             ob_rgb_t rgb = {0, 0, 0};
             int idx = (led->string != NULL) ? atoi(led->string) : -1;
-            if (idx >= 0 && idx < OB_WS2812_LED_COUNT && cJSON_IsString(led) &&
-                ob_config_parse_hex_color(led->valuestring, NULL, &rgb)) {
-                ob_ui_set_server_led((uint8_t)idx, rgb);
+            if (idx < 0 || idx >= OB_WS2812_LED_COUNT || !cJSON_IsString(led) || led->valuestring == NULL) {
+                continue;
+            }
+            char color[8] = {0};
+            snprintf(color, sizeof(color), "%s", led->valuestring); /* "#RRGGBB", cut before the effect */
+            ob_led_fx_t fx = OB_LED_FX_NONE;
+            if (strstr(led->valuestring, "blink") != NULL) {
+                fx = OB_LED_FX_BLINK;
+            } else if (strstr(led->valuestring, "pulse") != NULL) {
+                fx = OB_LED_FX_PULSE;
+            }
+            if (ob_config_parse_hex_color(color, NULL, &rgb)) {
+                ob_ui_set_server_led((uint8_t)idx, rgb, fx);
             }
         }
         cJSON_Delete(root);
@@ -612,7 +689,7 @@ static void handle_ws_text_frame(const char *text, size_t len)
         }
         v = cJSON_GetObjectItemCaseSensitive(payload, "leds");
         if (cJSON_IsNumber(v)) {
-            ESP_ERROR_CHECK_WITHOUT_ABORT(ws2812_set_idle_scale((float)v->valuedouble));
+            display_spi_set_led_scale((float)v->valuedouble);
         }
         cJSON_Delete(root);
         return;

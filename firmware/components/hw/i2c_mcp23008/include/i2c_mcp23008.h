@@ -34,6 +34,7 @@ typedef enum {
 typedef void (*ob_btn_event_cb_t)(uint8_t slot_idx, ob_btn_side_t side, ob_btn_gesture_t gesture, void *ctx);
 typedef bool (*ob_btn_has_double_cb_t)(uint8_t slot_idx, ob_btn_side_t side, void *ctx);
 typedef bool (*ob_btn_wake_guard_cb_t)(void *ctx);
+typedef void (*ob_btn_press_cb_t)(uint8_t slot_idx, ob_btn_side_t side, void *ctx);
 
 typedef enum {
     OB_MCP_MOD_NONE = 0,
@@ -58,6 +59,7 @@ typedef struct {
     ob_btn_event_cb_t on_event;
     ob_btn_has_double_cb_t has_double_binding;
     ob_btn_wake_guard_cb_t on_wake_guard;
+    ob_btn_press_cb_t on_press;   /* the key went down, before any gesture is known */
     void *user_ctx;
 } ob_mcp_button_hooks_t;
 

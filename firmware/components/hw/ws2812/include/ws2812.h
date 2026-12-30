@@ -21,6 +21,13 @@ typedef struct {
     uint8_t b;
 } ob_rgb_t;
 
+/* How an LED shows its colour. The effects run on the panel. */
+typedef enum {
+    OB_LED_FX_NONE = 0, /* steady */
+    OB_LED_FX_BLINK,    /* 0.5 s on, 0.5 s off */
+    OB_LED_FX_PULSE,    /* slow breathing */
+} ob_led_fx_t;
+
 /**
  * @brief Configure hardware LED byte order and Display V2 +8 chain offset from MCP23008 signatures.
  *        Call before (or after) ws2812_init().
@@ -41,14 +48,19 @@ esp_err_t ws2812_init(void);
 esp_err_t ws2812_set_led(uint8_t index, ob_rgb_t color);
 
 /**
+ * @brief Same, with an effect (blink, pulse). ws2812_set_led() sets a steady colour.
+ */
+esp_err_t ws2812_set_led_fx(uint8_t index, ob_rgb_t color, ob_led_fx_t fx);
+
+/**
  * @brief Read current baseline color for a single logical LED (0..19).
  */
 esp_err_t ws2812_get_led(uint8_t index, ob_rgb_t *out_color);
 
 /**
- * @brief Set baseline colors for all logical LEDs and flush.
+ * @brief Set baseline colors for all logical LEDs and flush. fx may be NULL (all steady).
  */
-esp_err_t ws2812_set_all(const ob_rgb_t colors[OB_WS2812_LED_COUNT]);
+esp_err_t ws2812_set_all(const ob_rgb_t colors[OB_WS2812_LED_COUNT], const ob_led_fx_t fx[OB_WS2812_LED_COUNT]);
 
 /**
  * @brief Set brightness scaling factor (0.0..1.0) applied during idle dimming.

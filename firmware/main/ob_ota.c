@@ -13,6 +13,7 @@
 #include "esp_partition.h"
 #include "esp_rom_crc.h"
 #include "esp_system.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "mbedtls/sha256.h"
@@ -29,6 +30,35 @@ typedef struct {
 } ota_job_t;
 
 static volatile bool s_ota_running = false;
+/* For the supervisor (ob_health): when the download last moved, and how the last update ended.
+ * A download that stops moving is ended by a restart, the one cure that always worked. */
+static volatile int64_t s_ota_started_ms = 0;
+static volatile int64_t s_ota_progress_ms = 0;
+static volatile int64_t s_ota_failed_ms = 0;
+static char s_ota_last_error[32] = "";
+
+static int64_t now_ms(void)
+{
+    return esp_timer_get_time() / 1000;
+}
+
+bool ob_ota_get_state(int64_t *started_ms, int64_t *progress_ms, int64_t *failed_ms)
+{
+    if (started_ms != NULL) *started_ms = s_ota_started_ms;
+    if (progress_ms != NULL) *progress_ms = s_ota_progress_ms;
+    if (failed_ms != NULL) *failed_ms = s_ota_failed_ms;
+    return s_ota_running;
+}
+
+const char *ob_ota_last_error(void)
+{
+    return s_ota_last_error;
+}
+
+void ob_ota_clear_failed(void)
+{
+    s_ota_failed_ms = 0;
+}
 
 static bool hex_equal_ci(const char *a, const char *b)
 {
@@ -130,9 +160,13 @@ esp_err_t ob_ota_boot_vendor(void)
 }
 #endif
 
-/* End of a failed update: allow the next one and reopen the server link. */
-static void ota_release(void)
+/* End of a failed update: allow the next one and reopen the server link. The supervisor then
+ * watches that the link really comes back. */
+static void ota_release(const char *error)
 {
+    snprintf(s_ota_last_error, sizeof(s_ota_last_error), "%s", error);
+    ESP_LOGE(TAG, "Update failed: %s", error);
+    s_ota_failed_ms = now_ms();
     s_ota_running = false;
     ob_net_ws_pause(false);
 }
@@ -146,9 +180,8 @@ static void ota_worker_task(void *arg)
     const esp_partition_t *update_part = esp_ota_get_next_update_partition(NULL);
 #endif
     if (update_part == NULL) {
-        ESP_LOGE(TAG, "No inactive OTA partition available");
         free(job);
-        ota_release();
+        ota_release("no_slot");
         vTaskDelete(NULL);
         return;
     }
@@ -177,7 +210,7 @@ static void ota_worker_task(void *arg)
         vTaskDelay(pdMS_TO_TICKS(3000));
         ob_ui_post_ota_status(false, 0, "");
         free(job);
-        ota_release();
+        ota_release("http_init");
         vTaskDelete(NULL);
         return;
     }
@@ -190,11 +223,26 @@ static void ota_worker_task(void *arg)
         ob_ui_post_ota_status(false, 0, "");
         esp_http_client_cleanup(client);
         free(job);
-        ota_release();
+        ota_release("connect");
         vTaskDelete(NULL);
         return;
     }
+    s_ota_progress_ms = now_ms();
     int64_t content_len = esp_http_client_fetch_headers(client);
+    int status = esp_http_client_get_status_code(client);
+    if (content_len < 0 || status != 200) {
+        ESP_LOGE(TAG, "OTA HTTP answer: status=%d length=%lld", status, (long long)content_len);
+        ob_ui_post_ota_status(true, 0, "Download refused");
+        vTaskDelay(pdMS_TO_TICKS(3000));
+        ob_ui_post_ota_status(false, 0, "");
+        esp_http_client_close(client);
+        esp_http_client_cleanup(client);
+        free(job);
+        ota_release("http_status");
+        vTaskDelete(NULL);
+        return;
+    }
+    s_ota_progress_ms = now_ms();
     ob_ui_post_ota_status(true, 0, "Downloading... 0%");
 
     esp_ota_handle_t ota_handle = 0;
@@ -207,7 +255,7 @@ static void ota_worker_task(void *arg)
         esp_http_client_close(client);
         esp_http_client_cleanup(client);
         free(job);
-        ota_release();
+        ota_release("flash_begin");
         vTaskDelete(NULL);
         return;
     }
@@ -222,7 +270,7 @@ static void ota_worker_task(void *arg)
         esp_http_client_close(client);
         esp_http_client_cleanup(client);
         free(job);
-        ota_release();
+        ota_release("no_memory");
         vTaskDelete(NULL);
         return;
     }
@@ -252,6 +300,7 @@ static void ota_worker_task(void *arg)
             break;
         }
         total_read += read_len;
+        s_ota_progress_ms = now_ms();
         if (content_len > 0) {
             uint8_t pct = (uint8_t)((total_read * 100LL) / content_len);
             if (pct > 100U) pct = 100U;
@@ -288,7 +337,7 @@ static void ota_worker_task(void *arg)
         vTaskDelay(pdMS_TO_TICKS(3000));
         ob_ui_post_ota_status(false, 0, "");
         free(job);
-        ota_release();
+        ota_release(!write_ok ? "download" : (content_len > 0 && total_read < content_len) ? "incomplete" : "checksum");
         vTaskDelete(NULL);
         return;
     }
@@ -311,7 +360,7 @@ static void ota_worker_task(void *arg)
     }
 
     free(job);
-    ota_release();
+    ota_release("finalize");
     vTaskDelete(NULL);
 }
 
@@ -331,6 +380,9 @@ esp_err_t ob_ota_start(const char *url, const char *expected_sha256_hex)
     snprintf(job->url, sizeof(job->url), "%s", url);
     snprintf(job->sha256, sizeof(job->sha256), "%s", expected_sha256_hex);
 
+    s_ota_started_ms = s_ota_progress_ms = now_ms();
+    s_ota_failed_ms = 0;
+    s_ota_last_error[0] = '\0';
     s_ota_running = true;
     BaseType_t ok = xTaskCreatePinnedToCore(ota_worker_task, "ob_ota", 6144, job, 4, NULL, 0);
     if (ok != pdPASS) {

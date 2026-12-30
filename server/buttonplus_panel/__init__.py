@@ -57,6 +57,7 @@ HELLO_TIMEOUT = 10
 PATCH_DEBOUNCE = 0.2
 WELCOME_EVERY = 6 * 3600  # resets the panel's clock
 SCREENSHOT_TIMEOUT = 20
+FIRMWARE_STALL_SECONDS = 300
 MAX_MESSAGE = 512 * 1024
 MAC = re.compile(r"^[0-9a-f]{12}$")
 _LOGGER = logging.getLogger(__name__)
@@ -111,6 +112,7 @@ class Panel:
         self._shot: Screenshot | None = None
         self._shot_done: asyncio.Event | None = None
         self.firmware: tuple[str, bytes] | None = None  # (sha256, content) of the update in progress
+        self.firmware_stall_after: int | None = None  # test: stop sending after this many bytes
         self._device_icons: set[str] = set()  # what the panel has stored already
         # Split layout (the firmware reports split_pages): the panel keeps only the visible page
         # in memory and reports it (ui.page_active); only its values and the global ones are sent.
@@ -432,7 +434,19 @@ class FirmwareView(HomeAssistantView):
         panel = self.panels.get(name)
         if panel is None or panel.firmware is None or not hmac.compare_digest(panel.firmware[0], sha):
             return web.Response(status=404)
-        return web.Response(body=panel.firmware[1], content_type="application/octet-stream")
+        content = panel.firmware[1]
+        stall_after = panel.firmware_stall_after
+        if stall_after is None:
+            return web.Response(body=content, content_type="application/octet-stream")
+        # Test of the panel's recovery (service ota, test_stall_after): the download stops moving
+        # after that many bytes while the connection stays open, as it did on a weak WiFi link.
+        panel.firmware_stall_after = None
+        response = web.StreamResponse(headers={"Content-Type": "application/octet-stream", "Content-Length": str(len(content))})
+        await response.prepare(request)
+        await response.write(content[:stall_after])
+        _LOGGER.warning("%s: firmware download stalled on purpose after %d bytes", name, stall_after)
+        await asyncio.sleep(FIRMWARE_STALL_SECONDS)
+        return response
 
 
 async def async_setup(hass: HomeAssistant, config: dict) -> bool:
@@ -532,6 +546,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         content = await hass.async_add_executor_job(source.read_bytes)
         sha = hashlib.sha256(content).hexdigest()
         panel.firmware = (sha, content)
+        panel.firmware_stall_after = call.data.get("test_stall_after")
         url = f"{base.rstrip('/')}/api/buttonplus_panel/firmware/{panel.name}/{sha}.bin"
         await panel.async_send_command("device.ota", {"url": url, "sha256": sha})
         return {"url": url, "sha256": sha, "bytes": len(content)}
@@ -544,7 +559,11 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     hass.services.async_register(DOMAIN, "restart", restart, one_panel)
     hass.services.async_register(DOMAIN, "boot_original", boot_original, one_panel)
     hass.services.async_register(
-        DOMAIN, "ota", ota, one_panel.extend({vol.Required("file"): cv.string}), supports_response=SupportsResponse.OPTIONAL
+        DOMAIN,
+        "ota",
+        ota,
+        one_panel.extend({vol.Required("file"): cv.string, vol.Optional("test_stall_after"): cv.positive_int}),
+        supports_response=SupportsResponse.OPTIONAL,
     )
 
     hass.async_create_task(discovery.async_load_platform(hass, "sensor", DOMAIN, {}, config))

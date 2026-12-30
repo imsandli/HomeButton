@@ -1,6 +1,7 @@
 #include "display_spi.h"
 
 #include <math.h>
+#include <time.h>
 #include <string.h>
 #include "driver/gpio.h"
 #include "driver/ledc.h"
@@ -68,6 +69,8 @@ static ob_brightness_cfg_t s_bl_cfg = {
     .bars_dim_pct = 10,
     .led_idle_scale = 0.0f,
     .wake_consumes_press = false,
+    .dim_from_h = -1,
+    .dim_to_h = -1,
 };
 static bool s_main_on = true;
 static bool s_bars_on = true;
@@ -75,6 +78,8 @@ static uint8_t s_main_pct = 85;
 static uint8_t s_bars_pct = 70;
 static bool s_ha_main_override = false;
 static bool s_ha_bars_override = false;
+
+static void level_start(void);
 
 #define BL_GAMMA_MAIN 1.8f
 #define BL_GAMMA_BARS 1.5f
@@ -486,6 +491,7 @@ esp_err_t display_spi_init_pins(
     if (err != ESP_OK) {
         return err;
     }
+    level_start();
 
     return ESP_OK;
 }
@@ -803,27 +809,122 @@ esp_err_t display_spi_run_test_pattern(void)
     return overall_err;
 }
 
+/*
+ * Brightness. Three inputs decide the level, see level_update_locked():
+ *   - the layout's global.brightness (s_bl_cfg): normal and dimmed level, idle time, night hours,
+ *   - levels the server set (ui.brightness, MQTT light): they replace the resting level,
+ *   - the last key press: for idle_timeout_s afterwards the panel is at least at its normal level.
+ * A one-second timer follows the idle time and the hour; a key press acts at once.
+ */
+static SemaphoreHandle_t s_bl_mutex = NULL;
+static esp_timer_handle_t s_bl_timer = NULL;
+static ob_idle_state_cb_t s_idle_cb = NULL;
+static void *s_idle_cb_ctx = NULL;
+static int64_t s_last_activity_ms = 0;
+static bool s_srv_leds = false;
+static float s_srv_led_scale = 1.0f;
+static bool s_dimmed = false;
+static int s_applied_main = -1, s_applied_bars = -1;
+static float s_applied_led = -1.0f;
+
+static bool in_dim_hours(void)
+{
+    if (s_bl_cfg.dim_from_h < 0 || s_bl_cfg.dim_to_h < 0) {
+        return true;
+    }
+    time_t now = time(NULL);
+    if (now < 1700000000) { /* the clock was never set (no server since power-on) */
+        return false;
+    }
+    struct tm tm_now;
+    localtime_r(&now, &tm_now);
+    int h = tm_now.tm_hour, from = s_bl_cfg.dim_from_h, to = s_bl_cfg.dim_to_h;
+    return (from <= to) ? (h >= from && h < to) : (h >= from || h < to);
+}
+
+static void level_update_locked(void)
+{
+    int64_t now_ms = esp_timer_get_time() / 1000;
+    bool has_idle = s_bl_cfg.idle_timeout_s > 0;
+    bool awake = has_idle && (now_ms - s_last_activity_ms) < (int64_t)s_bl_cfg.idle_timeout_s * 1000;
+    bool own_dim = has_idle && !awake && in_dim_hours();
+
+    int main_pct = own_dim ? s_bl_cfg.main_dim_pct : s_bl_cfg.main_pct;
+    int bars_pct = own_dim ? s_bl_cfg.bars_dim_pct : s_bl_cfg.bars_pct;
+    float led = own_dim ? s_bl_cfg.led_idle_scale : 1.0f;
+    if (s_ha_main_override) {
+        int srv = s_main_on ? s_main_pct : 0;
+        main_pct = (awake && srv < s_bl_cfg.main_pct) ? s_bl_cfg.main_pct : srv;
+    }
+    if (s_ha_bars_override) {
+        int srv = s_bars_on ? s_bars_pct : 0;
+        bars_pct = (awake && srv < s_bl_cfg.bars_pct) ? s_bl_cfg.bars_pct : srv;
+    }
+    if (s_srv_leds) {
+        led = awake ? 1.0f : s_srv_led_scale;
+    }
+    s_dimmed = main_pct < s_bl_cfg.main_pct || bars_pct < s_bl_cfg.bars_pct;
+
+    if (main_pct != s_applied_main || bars_pct != s_applied_bars) {
+        s_applied_main = main_pct;
+        s_applied_bars = bars_pct;
+        apply_backlight_levels((uint8_t)main_pct, (uint8_t)bars_pct);
+    }
+    if (led != s_applied_led) {
+        s_applied_led = led;
+        if (s_idle_cb != NULL) {
+            s_idle_cb(led < 1.0f, led, s_idle_cb_ctx);
+        }
+    }
+}
+
+static void level_update(void)
+{
+    if (s_bl_mutex == NULL) {
+        return; /* before display_spi_init_pins(): nothing to drive yet */
+    }
+    if (xSemaphoreTake(s_bl_mutex, pdMS_TO_TICKS(100)) == pdTRUE) {
+        level_update_locked();
+        xSemaphoreGive(s_bl_mutex);
+    }
+}
+
+static void level_timer_cb(void *arg)
+{
+    (void)arg;
+    level_update();
+}
+
+static void level_start(void)
+{
+    if (s_bl_mutex == NULL) {
+        s_bl_mutex = xSemaphoreCreateMutex();
+    }
+    s_last_activity_ms = esp_timer_get_time() / 1000;
+    if (s_bl_timer == NULL) {
+        esp_timer_create_args_t args = {.callback = level_timer_cb, .name = "ob_backlight"};
+        if (esp_timer_create(&args, &s_bl_timer) == ESP_OK) {
+            esp_timer_start_periodic(s_bl_timer, 1000000ULL);
+        }
+    }
+    level_update();
+}
+
 void display_spi_set_brightness_cfg(const ob_brightness_cfg_t *cfg)
 {
     if (cfg == NULL) {
         return;
     }
     s_bl_cfg = *cfg;
-    if (!s_ha_main_override) {
-        s_main_pct = s_bl_cfg.main_pct;
-        s_main_on = (s_main_pct > 0);
-    }
-    if (!s_ha_bars_override) {
-        s_bars_pct = s_bl_cfg.bars_pct;
-        s_bars_on = (s_bars_pct > 0);
-    }
-    apply_backlight_levels(s_main_on ? s_main_pct : 0, s_bars_on ? s_bars_pct : 0);
+    level_update();
 }
 
 void display_spi_set_idle_callback(ob_idle_state_cb_t cb, void *ctx)
 {
-    (void)cb;
-    (void)ctx;
+    s_idle_cb = cb;
+    s_idle_cb_ctx = ctx;
+    s_applied_led = -1.0f;
+    level_update();
 }
 
 void display_spi_set_main_light(bool on, int brightness_pct)
@@ -838,7 +939,7 @@ void display_spi_set_main_light(bool on, int brightness_pct)
         }
     }
     s_main_on = on;
-    apply_backlight_levels(s_main_on ? s_main_pct : 0, s_bars_on ? s_bars_pct : 0);
+    level_update();
 }
 
 void display_spi_set_bars_light(bool on, int brightness_pct)
@@ -853,27 +954,48 @@ void display_spi_set_bars_light(bool on, int brightness_pct)
         }
     }
     s_bars_on = on;
-    apply_backlight_levels(s_main_on ? s_main_pct : 0, s_bars_on ? s_bars_pct : 0);
+    level_update();
+}
+
+void display_spi_set_led_scale(float scale)
+{
+    s_srv_leds = true;
+    s_srv_led_scale = (scale < 0.0f) ? 0.0f : (scale > 1.0f ? 1.0f : scale);
+    level_update();
+}
+
+void display_spi_clear_server_levels(void)
+{
+    if (!s_ha_main_override && !s_ha_bars_override && !s_srv_leds) {
+        return;
+    }
+    s_ha_main_override = false;
+    s_ha_bars_override = false;
+    s_srv_leds = false;
+    level_update();
 }
 
 void display_spi_get_main_light(bool *out_on, uint8_t *out_pct)
 {
-    if (out_on != NULL) *out_on = s_main_on;
-    if (out_pct != NULL) *out_pct = s_main_pct;
+    if (out_on != NULL) *out_on = s_ha_main_override ? s_main_on : (s_bl_cfg.main_pct > 0);
+    if (out_pct != NULL) *out_pct = s_ha_main_override ? s_main_pct : s_bl_cfg.main_pct;
 }
 
 void display_spi_get_bars_light(bool *out_on, uint8_t *out_pct)
 {
-    if (out_on != NULL) *out_on = s_bars_on;
-    if (out_pct != NULL) *out_pct = s_bars_pct;
+    if (out_on != NULL) *out_on = s_ha_bars_override ? s_bars_on : (s_bl_cfg.bars_pct > 0);
+    if (out_pct != NULL) *out_pct = s_ha_bars_override ? s_bars_pct : s_bl_cfg.bars_pct;
 }
 
 bool display_spi_notify_activity(void)
 {
-    return false;
+    bool was_dimmed = s_dimmed;
+    s_last_activity_ms = esp_timer_get_time() / 1000;
+    level_update();
+    return was_dimmed && s_bl_cfg.wake_consumes_press;
 }
 
 bool display_spi_is_dimmed(void)
 {
-    return false;
+    return s_dimmed;
 }

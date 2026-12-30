@@ -1,5 +1,7 @@
 #pragma once
 
+#include <stdbool.h>
+#include <stdint.h>
 #include "esp_err.h"
 
 #ifdef __cplusplus
@@ -10,6 +12,18 @@ extern "C" {
  * @brief Start asynchronous HTTP OTA download into ota_1 with SHA-256 verification.
  */
 esp_err_t ob_ota_start(const char *url, const char *expected_sha256_hex);
+
+/**
+ * @brief For the supervisor: true while an update runs; when it started, when the download last
+ *        moved and when the last update failed (ms since boot, 0 = never / cleared).
+ */
+bool ob_ota_get_state(int64_t *started_ms, int64_t *progress_ms, int64_t *failed_ms);
+
+/** @brief Why the last update failed ("" = none failed since the start). */
+const char *ob_ota_last_error(void);
+
+/** @brief The server link is back after a failed update: nothing left to watch. */
+void ob_ota_clear_failed(void);
 
 /**
  * @brief Mark the currently running OTA partition valid (canceling rollback)

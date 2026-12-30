@@ -35,12 +35,21 @@ static void page_path(char *out, size_t out_sz, int rev, int index)
     snprintf(out, out_sz, OB_PAGES_DIR "/%d_%d.json", rev, index);
 }
 
+static esp_err_t write_page_text(int rev, int index, const char *text, size_t len);
+
 static esp_err_t write_page_file(int rev, int index, const cJSON *page)
 {
     char *text = cJSON_PrintUnformatted(page);
     if (text == NULL) {
         return ESP_ERR_NO_MEM;
     }
+    esp_err_t err = write_page_text(rev, index, text, strlen(text));
+    free(text);
+    return err;
+}
+
+static esp_err_t write_page_text(int rev, int index, const char *text, size_t len)
+{
     char path[48], tmp[56];
     page_path(path, sizeof(path), rev, index);
     snprintf(tmp, sizeof(tmp), "%s.tmp", path);
@@ -48,7 +57,6 @@ static esp_err_t write_page_file(int rev, int index, const cJSON *page)
     esp_err_t err = ESP_FAIL;
     FILE *f = fopen(tmp, "wb");
     if (f != NULL) {
-        size_t len = strlen(text);
         bool ok = (fwrite(text, 1, len, f) == len);
         ok = (fclose(f) == 0) && ok;
         if (ok && rename(tmp, path) == 0) {
@@ -57,7 +65,6 @@ static esp_err_t write_page_file(int rev, int index, const cJSON *page)
             remove(tmp);
         }
     }
-    free(text);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "Failed writing %s", path);
     }
@@ -126,6 +133,14 @@ esp_err_t ob_config_store_page(int rev, int index, const cJSON *page)
         return ESP_ERR_INVALID_ARG;
     }
     return write_page_file(rev, index, page);
+}
+
+esp_err_t ob_config_store_page_text(int rev, int index, const char *text, size_t len)
+{
+    if (rev <= 0 || index < 0 || text == NULL || len < 2 || text[0] != '{') {
+        return ESP_ERR_INVALID_ARG;
+    }
+    return write_page_text(rev, index, text, len);
 }
 
 /* Only id and name stay in memory for a page that is not visible. */
@@ -564,6 +579,8 @@ void ob_config_get_brightness(ob_brightness_cfg_t *out_cfg)
         .bars_dim_pct = 10,
         .led_idle_scale = 0.0f,
         .wake_consumes_press = false,
+        .dim_from_h = -1,
+        .dim_to_h = -1,
     };
 
     if (!ob_config_lock()) {
@@ -580,6 +597,13 @@ void ob_config_get_brightness(ob_brightness_cfg_t *out_cfg)
         if (cJSON_IsNumber((v = cJSON_GetObjectItemCaseSensitive(br, "bars_dim")))) out_cfg->bars_dim_pct = (uint8_t)v->valueint;
         if (cJSON_IsNumber((v = cJSON_GetObjectItemCaseSensitive(br, "led_idle_scale")))) out_cfg->led_idle_scale = (float)v->valuedouble;
         if (cJSON_IsBool((v = cJSON_GetObjectItemCaseSensitive(br, "wake_consumes_press")))) out_cfg->wake_consumes_press = cJSON_IsTrue(v);
+        const cJSON *from = cJSON_GetObjectItemCaseSensitive(br, "dim_from_h");
+        const cJSON *to = cJSON_GetObjectItemCaseSensitive(br, "dim_to_h");
+        if (cJSON_IsNumber(from) && cJSON_IsNumber(to) && from->valueint >= 0 && from->valueint < 24 &&
+            to->valueint >= 0 && to->valueint < 24) {
+            out_cfg->dim_from_h = (int8_t)from->valueint;
+            out_cfg->dim_to_h = (int8_t)to->valueint;
+        }
     }
     ob_config_unlock();
 }

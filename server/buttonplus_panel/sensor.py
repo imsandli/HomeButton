@@ -9,7 +9,7 @@ from . import DOMAIN, SIGNAL_UPDATE, Panel
 
 ATTRIBUTES = (
     "firmware_version", "board", "bar_count", "reset_reason", "watchdog_reason", "watchdog_restarts",
-    "uptime_s", "heap_free", "heap_min", "heap_largest", "rssi", "ip", "page", "temp_c", "chip_temp_c",
+    "uptime_s", "heap_free", "heap_min", "heap_largest", "rssi", "ip", "page", "temp_c", "chip_temp_c", "ota_error",
 )
 
 

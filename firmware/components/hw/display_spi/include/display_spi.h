@@ -25,6 +25,8 @@ typedef struct {
     uint8_t bars_dim_pct;       /* Dimmed bars backlight 0..100 */
     float led_idle_scale;       /* WS2812 scale factor while dimmed (0.0..1.0) */
     bool wake_consumes_press;   /* Swallow first button press when waking from dim */
+    int8_t dim_from_h;          /* Dim only between these hours of the panel's clock, e.g. 22 and 6; */
+    int8_t dim_to_h;            /* -1 = at any hour. With a window and no valid clock: never dim. */
 } ob_brightness_cfg_t;
 
 /**
@@ -100,7 +102,13 @@ esp_err_t display_spi_fill_screen(uint8_t slot_idx, ob_btn_side_t side, uint16_t
 esp_err_t display_spi_run_test_pattern(void);
 
 /**
- * @brief Update backlight configuration (no automatic timeout dimming).
+ * @brief Update backlight configuration (global.brightness of the layout).
+ *
+ * The panel dims on its own: after idle_timeout_s without a key press the backlights go to
+ * main_dim/bars_dim and the LEDs to led_idle_scale, a key press brings main/bars back at once.
+ * With dim_from_h/dim_to_h that happens only in those hours (night). Levels set by the server
+ * (display_spi_set_*_light, display_spi_set_led_scale) replace the resting level until
+ * display_spi_clear_server_levels(); a key press still brightens for idle_timeout_s.
  */
 void display_spi_set_brightness_cfg(const ob_brightness_cfg_t *cfg);
 void display_spi_set_idle_callback(ob_idle_state_cb_t cb, void *ctx);
@@ -114,8 +122,15 @@ void display_spi_set_bars_light(bool on, int brightness_pct);
 void display_spi_get_main_light(bool *out_on, uint8_t *out_pct);
 void display_spi_get_bars_light(bool *out_on, uint8_t *out_pct);
 
+/** @brief LED factor 0..1 from the server, as the resting level. */
+void display_spi_set_led_scale(float scale);
+
+/** @brief Forget the levels the server set (it has been unreachable): the panel's own rule applies. */
+void display_spi_clear_server_levels(void);
+
 /**
- * @brief Notify user button activity (returns false; dimming is managed via HA light entities).
+ * @brief Notify a key press: brightens when dimmed. Returns true when that press only woke the
+ *        panel and is to be swallowed (wake_consumes_press).
  */
 bool display_spi_notify_activity(void);
 

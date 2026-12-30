@@ -87,7 +87,13 @@ void ob_ui_note_activity(void);
  * @brief Set one LED from the server (ui.leds). The colour stays through page changes; black
  *        hands the LED back to the page's own LED settings.
  */
-void ob_ui_set_server_led(uint8_t idx, ob_rgb_t rgb);
+void ob_ui_set_server_led(uint8_t idx, ob_rgb_t rgb, ob_led_fx_t fx);
+
+/**
+ * @brief A key of bar 1..3 went down: its display lights up briefly, drawn here so the press is
+ *        acknowledged even when the server answers late or not at all.
+ */
+esp_err_t ob_ui_post_key_press(uint8_t bar, ob_btn_side_t side);
 
 #ifdef __cplusplus
 }

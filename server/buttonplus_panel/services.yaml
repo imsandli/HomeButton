@@ -31,3 +31,9 @@ ota:
   fields:
     panel: {name: Panel, required: true, example: hall, selector: {text: {}}}
     file: {name: File, required: true, example: homebutton.bin, selector: {text: {}}}
+    test_stall_after:
+      name: Stall after (test)
+      description: Only to test the panel's recovery. The download stops moving after this many bytes; the panel must restart by itself and keep its firmware.
+      required: false
+      example: 226000
+      selector: {number: {min: 1, max: 4000000, mode: box}}

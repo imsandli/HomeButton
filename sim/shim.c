@@ -141,7 +141,8 @@ ob_mcp_topology_t i2c_mcp23008_get_topology(void) { ob_mcp_topology_t t = {0}; r
 static ob_rgb_t s_leds[OB_WS2812_LED_COUNT];
 esp_err_t ws2812_get_led(uint8_t i, ob_rgb_t *out) { if (i < OB_WS2812_LED_COUNT) *out = s_leds[i]; return ESP_OK; }
 esp_err_t ws2812_set_led(uint8_t idx, ob_rgb_t rgb) { if (idx < OB_WS2812_LED_COUNT) s_leds[idx] = rgb; return ESP_OK; }
-esp_err_t ws2812_set_all(const ob_rgb_t colors[OB_WS2812_LED_COUNT]) { memcpy(s_leds, colors, sizeof(s_leds)); return ESP_OK; }
+esp_err_t ws2812_set_all(const ob_rgb_t colors[OB_WS2812_LED_COUNT], const ob_led_fx_t fx[OB_WS2812_LED_COUNT]) { (void)fx; memcpy(s_leds, colors, sizeof(s_leds)); return ESP_OK; }
+esp_err_t ws2812_set_led_fx(uint8_t idx, ob_rgb_t rgb, ob_led_fx_t fx) { (void)fx; return ws2812_set_led(idx, rgb); }
 
 /* --- screenshot sink: one JSON line, then the raw pixels, exactly what the panel sends --- */
 esp_err_t ob_net_send_shot_chunk(uint8_t display, uint16_t w, uint16_t h, uint16_t x1, uint16_t y1,

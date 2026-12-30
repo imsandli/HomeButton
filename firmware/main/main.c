@@ -355,6 +355,12 @@ static bool on_wake_guard(void *ctx)
     return display_spi_notify_activity();
 }
 
+static void on_key_press(uint8_t slot_idx, ob_btn_side_t side, void *ctx)
+{
+    (void)ctx;
+    (void)ob_ui_post_key_press(i2c_mcp23008_slot_to_logical(slot_idx), side);
+}
+
 static bool has_double_binding(uint8_t slot_idx, ob_btn_side_t side, void *ctx)
 {
     (void)ctx;
@@ -510,6 +516,7 @@ void app_main(void)
         .on_event = on_button_event,
         .has_double_binding = has_double_binding,
         .on_wake_guard = on_wake_guard,
+        .on_press = on_key_press,
         .user_ctx = NULL,
     };
     ESP_ERROR_CHECK(i2c_mcp23008_start_button_poller(&btn_hooks));

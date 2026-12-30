@@ -42,6 +42,9 @@ int ob_config_get_home_after_s(void);
  */
 esp_err_t ob_config_store_page(int rev, int index, const cJSON *page);
 
+/** @brief Same, from the page's JSON text as it arrived (no tree is built). */
+esp_err_t ob_config_store_page_text(int rev, int index, const char *text, size_t len);
+
 /**
  * @brief Split layout: make sure the content of page_idx is in memory and no other page's is.
  *        A page that received value patches is written back to flash before it is dropped.

@@ -42,6 +42,7 @@ typedef enum {
     UI_MSG_OTA_STATUS,
     UI_MSG_INFO_MODAL,
     UI_MSG_SCREENSHOT,
+    UI_MSG_KEY_PRESS,
 } ui_msg_type_t;
 
 typedef struct {
@@ -54,6 +55,7 @@ typedef struct {
             bool wake;
         } page;
         bool link_connected;
+        uint8_t key_bar_idx;
         char asset_id[33];
         char test_text[64];
         struct {
@@ -115,6 +117,8 @@ typedef struct {
     uint8_t layout_mode; /* 0=unset, 1=icon_only, 2=icon_text, 3=text_only */
     lv_color_t bg_color;
     bool has_bg_color;
+    lv_obj_t *offline;       /* cover shown while the server is unreachable */
+    int64_t flash_until_ms;  /* key press feedback: lighter background until then */
 } bar_ui_t;
 
 static QueueHandle_t s_ui_queue = NULL;
@@ -143,7 +147,14 @@ static tracked_widget_t s_widgets[MAX_TRACKED_WIDGETS];
 static volatile int s_active_page_idx = 0;
 static ob_rgb_t s_server_led[OB_WS2812_LED_COUNT];   /* set by the server with ui.leds */
 static bool s_server_led_on[OB_WS2812_LED_COUNT];
+static ob_led_fx_t s_server_led_fx[OB_WS2812_LED_COUNT];
 static bool s_link_connected = false;
+/* Without the server a key does nothing in the house (only paging works). After this long
+ * without a link the key displays say so, instead of inviting a press on a dead "unlock". */
+#define OFFLINE_SHOW_AFTER_MS 20000
+#define KEY_FLASH_MS          140
+static int64_t s_link_down_since_ms = 0;
+static bool s_offline_shown = false;
 static bool s_boot_provisioned = false;
 static char s_boot_mac_colon[18] = "00:00:00:00:00:00";
 static char s_boot_mac_compact[13] = "000000000000";
@@ -1778,6 +1789,31 @@ static void render_bar_slot(uint8_t bar_ui_idx, const cJSON *slot_cfg, bool is_p
     ui->layout_mode = next_layout;
 }
 
+static void show_offline_on_core1(bool show)
+{
+    s_offline_shown = show;
+    for (uint8_t i = 0; i < MAX_BARS_DISPLAYS; i++) {
+        if (s_bar_disps[i] == NULL) continue;
+        bar_ui_t *ui = &s_bar_ui[i];
+        if (ui->offline == NULL) {
+            if (!show) continue;
+            lv_obj_t *cover = lv_obj_create(lv_display_get_layer_top(s_bar_disps[i]));
+            lv_obj_remove_style_all(cover);
+            lv_obj_set_size(cover, OB_BAR_WIDTH, OB_BAR_HEIGHT);
+            lv_obj_set_style_bg_color(cover, lv_color_black(), 0);
+            lv_obj_set_style_bg_opa(cover, LV_OPA_70, 0);
+            lv_obj_t *lbl = lv_label_create(cover);
+            lv_obj_set_style_text_font(lbl, ob_font_for_size(14), 0);
+            lv_obj_set_style_text_color(lbl, lv_color_hex(0xFF6D00), 0);
+            lv_label_set_text(lbl, "offline");
+            lv_obj_align(lbl, LV_ALIGN_BOTTOM_RIGHT, -6, -2);
+            ui->offline = cover;
+        }
+        lv_obj_set_hidden(ui->offline, !show);
+    }
+    lv_display_set_default(s_main_disp);
+}
+
 static void detach_all_lv_images_on_core1(void)
 {
     lv_display_set_default(s_main_disp);
@@ -1961,12 +1997,14 @@ static void render_full_ui_on_core1(void)
     ob_config_resolve_leds(s_active_page_idx, leds);
     /* LEDs the server set with ui.leds survive the page change; without this they went dark
      * here, and whether the server's next value arrived before or after was a race. */
+    ob_led_fx_t fx[OB_WS2812_LED_COUNT] = {0};
     for (int i = 0; i < OB_WS2812_LED_COUNT; i++) {
         if (s_server_led_on[i]) {
             leds[i] = s_server_led[i];
+            fx[i] = s_server_led_fx[i];
         }
     }
-    ws2812_set_all(leds);
+    ws2812_set_all(leds, fx);
 }
 
 static void apply_patch_on_core1(const cJSON *patch_root)
@@ -2670,8 +2708,19 @@ static void ui_core1_task(void *arg)
                 }
                 break;
             }
+            case UI_MSG_KEY_PRESS:
+                if (msg.data.key_bar_idx < MAX_BARS_DISPLAYS && s_bar_disps[msg.data.key_bar_idx] != NULL) {
+                    bar_ui_t *ui = &s_bar_ui[msg.data.key_bar_idx];
+                    lv_obj_set_style_bg_color(ui->screen, lv_color_hex(0x4A4A4A), 0);
+                    ui->flash_until_ms = (esp_timer_get_time() / 1000) + KEY_FLASH_MS;
+                }
+                break;
             case UI_MSG_LINK_STATUS:
                 s_link_connected = msg.data.link_connected;
+                s_link_down_since_ms = s_link_connected ? 0 : (esp_timer_get_time() / 1000);
+                if (s_link_connected && s_offline_shown) {
+                    show_offline_on_core1(false);
+                }
                 if (s_splash_status_lbl != NULL) {
                     lv_obj_set_style_text_color(
                         s_splash_status_lbl,
@@ -2716,6 +2765,17 @@ static void ui_core1_task(void *arg)
         if (!need_full_render && deferred_icon_render_ms != 0 && now_ms >= deferred_icon_render_ms) {
             need_full_render = true;
             deferred_icon_render_ms = 0;
+        }
+        if (!s_link_connected && !s_offline_shown && ob_config_get_rev() > 0 &&
+            now_ms - s_link_down_since_ms >= OFFLINE_SHOW_AFTER_MS) {
+            show_offline_on_core1(true);
+        }
+        for (uint8_t i = 0; i < MAX_BARS_DISPLAYS; i++) {
+            bar_ui_t *ui = &s_bar_ui[i];
+            if (ui->flash_until_ms != 0 && now_ms >= ui->flash_until_ms) {
+                ui->flash_until_ms = 0;
+                lv_obj_set_style_bg_color(ui->screen, ui->has_bg_color ? ui->bg_color : lv_color_black(), 0);
+            }
         }
         if (s_home_after_s > 0 && s_active_page_idx != 0 &&
             (uint32_t)(now_ms / 1000) - s_last_activity_s >= (uint32_t)s_home_after_s) {
@@ -2989,14 +3049,25 @@ esp_err_t ob_ui_post_screenshot(void)
     return post_msg(&msg);
 }
 
-void ob_ui_set_server_led(uint8_t idx, ob_rgb_t rgb)
+void ob_ui_set_server_led(uint8_t idx, ob_rgb_t rgb, ob_led_fx_t fx)
 {
     if (idx >= OB_WS2812_LED_COUNT) {
         return;
     }
     s_server_led[idx] = rgb;
     s_server_led_on[idx] = (rgb.r != 0 || rgb.g != 0 || rgb.b != 0); /* black hands the LED back to the page */
-    ws2812_set_led(idx, rgb);
+    s_server_led_fx[idx] = s_server_led_on[idx] ? fx : OB_LED_FX_NONE;
+    ws2812_set_led_fx(idx, rgb, s_server_led_fx[idx]);
+}
+
+esp_err_t ob_ui_post_key_press(uint8_t bar, ob_btn_side_t side)
+{
+    if (bar < 1 || bar > 3) {
+        return ESP_ERR_INVALID_ARG; /* the keys beside the large display have no display of their own */
+    }
+    ui_msg_t msg = {.type = UI_MSG_KEY_PRESS};
+    msg.data.key_bar_idx = (uint8_t)((bar - 1U) * 2U + (side == OB_BTN_SIDE_RIGHT ? 1U : 0U));
+    return post_msg(&msg);
 }
 
 void ob_ui_note_activity(void)

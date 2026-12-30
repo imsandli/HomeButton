@@ -265,6 +265,9 @@ static void step_button_fsm(uint8_t slot_idx, ob_btn_side_t side, bool raw_press
             fsm->press_start_ms = now_ms;
             fsm->consumed_on_wake = (s_hooks.on_wake_guard != NULL)
                                     && s_hooks.on_wake_guard(s_hooks.user_ctx);
+            if (s_hooks.on_press != NULL && !fsm->consumed_on_wake) {
+                s_hooks.on_press(slot_idx, side, s_hooks.user_ctx);
+            }
         } else if (!next_pressed && fsm->debounced_pressed) {
             /* Release edge */
             fsm->debounced_pressed = false;

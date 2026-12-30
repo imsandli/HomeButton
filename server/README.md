@@ -18,6 +18,15 @@ Assistant installation; `tools/sync_server.sh <config folder>` refreshes the cop
   the memory used no longer grows with the number of pages.
 - Return to the first page after a time without a key press (`global.home_after_s`).
 - `wss://` and `https://` with certificate verification, for a server behind a TLS proxy.
+- Dimming by the panel's own clock and brightening on a key press (`global.brightness`), also
+  without the server.
+- LED effects run by the panel (`blink`, `pulse`), so the server sends nothing while an LED blinks.
+- The key displays say "offline" after 20 s without the server, and a key's display lights up
+  briefly when the key goes down.
+- An update download that fails or stops moving no longer strands the panel: the server link is
+  reopened, and a supervisor restarts the panel if that does not help.
+- A page of a split layout goes to flash as the text it arrives as (no parse and print), which
+  raised the lowest free heap during a layout reload from about 14 KB to 39 KB on a V1 board.
 - Dual boot next to the vendor firmware, see below.
 
 ## Install
@@ -65,10 +74,17 @@ endpoint and the firmware download need no Home Assistant login; the token is th
   cached on the panel: `mdi_<name>_<size>`.
 - LEDs: four per bar (left front, left back, right front, right back), bar 1 is 0–3, bar 2 is
   4–7. A V1 display has no LEDs of its own. An empty template result switches the LED off.
-- Brightness: `global.brightness` (`main`, `bars`, percent) is what the panel starts with.
-  `brightness_dynamic` with `main`, `bars` and `leds` (factor 0…1) takes templates, for example
-  `main: "{{ 70 if 6 <= now().hour < 22 else 12 }}"` to dim at night. It needs firmware that knows
-  the `ui.brightness` message; older firmware ignores it.
+  After the colour an effect may follow, which the panel runs itself: `"#FF0000 blink"` (0.5 s
+  on, 0.5 s off) or `"#FF0000 pulse"` (slow breathing).
+- Brightness: `global.brightness` with `main` and `bars` (percent). The panel can dim by itself:
+  `idle_timeout_s` seconds after the last key press it goes to `main_dim` / `bars_dim` and the
+  LEDs to `led_idle_scale` (factor 0…1); a key press makes it bright at once. With `dim_from_h`
+  and `dim_to_h` (hours of the panel's clock, for example 22 and 6) it dims only between them.
+  The clock comes from the server; a panel that has not reached it since power-on stays bright.
+- `brightness_dynamic` with `main`, `bars` and `leds` takes templates, for a level that depends
+  on something in Home Assistant. It replaces the resting level while the server is connected;
+  a key press still brightens for `idle_timeout_s`. Two minutes without the server and the
+  panel's own rule applies again.
 
 After editing, call the service `buttonplus_panel.reload`. A layout with an error is refused and
 the previous one stays; the error is shown in the `layout_error` attribute of the sensor.
@@ -152,8 +168,11 @@ For a later update over the network use `homebutton.bin` alone.
 The service `ota` makes the panel download the image from `ota_base_url`, check its SHA-256 and
 restart into its other slot (`app1`/`app2`, never `app0`). The panel closes its server
 connection for the download, because two TLS connections do not fit into the memory of a V1
-board. A failed download leaves the running firmware in place. With a weak WiFi signal the
-download can stall; check `rssi` on the sensor first.
+board. A failed download leaves the running firmware in place, the panel reopens its server
+connection and the sensor shows why (`ota_error`). A supervisor restarts the panel when a
+download has not moved for 45 s, takes longer than 10 min, or the server connection is not back
+2 min after a failure. `test_stall_after: <bytes>` on the service makes the server stop sending
+after that many bytes, to check this on a panel.
 
 ## Tested on
 

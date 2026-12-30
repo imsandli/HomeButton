@@ -54,6 +54,9 @@ full = {str(n): "#000000" for n in range(13)} | {"0": "#FF8800", "3": "#112233"}
 assert L.led_message(look) == {"v": 1, "type": "ui.leds", "payload": full}
 assert L.led_message({**vals, "{{ led }}": ""}.__getitem__, [0]) == {"v": 1, "type": "ui.leds", "payload": {"0": "#000000"}}
 assert L.led_numbers_for("{{ led }}") == [0]
+# an effect after the colour goes through; anything else is off
+for value, sent in (("#FF0000 blink", "#FF0000 blink"), ("#ff0000  pulse", "#ff0000 pulse"), ("#FF0000 strobe", "#000000"), ("red", "#000000")):
+    assert L.led_message({**vals, "{{ led }}": value}.__getitem__, [0])["payload"] == {"0": sent}, value
 # Errors
 def bad_layout(change, text):
     r = json.loads(json.dumps(raw)); change(r)

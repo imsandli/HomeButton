@@ -6,7 +6,8 @@ Without Home Assistant imports, so it can be tested on its own. The format is th
 - Any text may be a Home Assistant template. When its result changes, only that value goes to
   the panel as a ui.patch. What hangs directly on a widget or a bar can change
   (value, label, unit, text, icon, icon_color, bars, draw, sub, bg …).
-- `leds_dynamic`: LED number → template returning "#RRGGBB" (empty = off).
+- `leds_dynamic`: LED number → template returning "#RRGGBB" (empty = off), optionally followed by
+  an effect the panel runs itself: "#FF0000 blink" (0.5 s on, 0.5 s off) or "#FF0000 pulse".
 - `brightness_dynamic`: `main`, `bars` (backlight in percent) and `leds` (factor 0…1) as templates,
   for example to dim at night. `global.brightness` stays the value the panel starts with.
 
@@ -31,6 +32,7 @@ JSON_KEYS = {"bars", "draw", "x_labels", "y_labels"}  # a template returns JSON 
 BAR_SLOT = re.compile(r"^bar[1-3]_[lr]$")
 BUTTON_SLOT = re.compile(r"^(main|bar[1-3])_[lr]$")
 COLOR = re.compile(r"^#[0-9A-Fa-f]{6}$")
+LED_VALUE = re.compile(r"^(#[0-9A-Fa-f]{6})(?:\s+(blink|pulse))?$")
 
 Lookup = Callable[[str], str]
 
@@ -289,8 +291,8 @@ class Layout:
         if not chosen and not payload:
             return None
         for number, tpl in chosen.items():
-            color = (lookup(tpl) if is_template(tpl) else tpl).strip()
-            payload[str(number)] = color if COLOR.match(color) else "#000000"
+            found = LED_VALUE.match((lookup(tpl) if is_template(tpl) else tpl).strip())
+            payload[str(number)] = " ".join(part for part in found.groups() if part) if found else "#000000"
         return {"v": 1, "type": "ui.leds", "payload": payload}
 
     def brightness_message(self, lookup: Lookup) -> dict | None:

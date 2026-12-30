@@ -6,6 +6,8 @@
  * every page, then the ui.config that lists them); they go through the same functions as on the
  * panel. SIM_PATCH=<ui.patch message> applies a value patch before paging through the pages.
  * SIM_WAIT_S=<seconds> waits on the requested page before the screenshot (return-to-start test).
+ * SIM_OFFLINE=1 leaves the server link down (with SIM_WAIT_S=21 the keys show "offline").
+ * SIM_PRESS=<bar><l|r>, e.g. 1r, presses a key just before the screenshot (press feedback).
  *
  * icons dir holds OBIC frames (<asset id>.obic) as the server would send them. The output is the
  * panel's screenshot stream: per flushed area one JSON line and the raw RGB565 pixels.
@@ -124,10 +126,16 @@ int main(int argc, char **argv)
         ob_ui_post_page_switch(argv[4], 0, false);
         usleep(300 * 1000);
     }
-    ob_ui_post_link_status(true);
+    if (getenv("SIM_OFFLINE") == NULL) ob_ui_post_link_status(true);
     usleep(200 * 1000);
     if (getenv("SIM_WAIT_S") != NULL) {
         usleep((useconds_t)(atof(getenv("SIM_WAIT_S")) * 1000000.0));
+    }
+
+    const char *press = getenv("SIM_PRESS");
+    if (press != NULL && press[0] && press[1]) {
+        ob_ui_post_key_press((uint8_t)(press[0] - '0'), press[1] == 'r' ? OB_BTN_SIDE_RIGHT : OB_BTN_SIDE_LEFT);
+        usleep(60 * 1000);
     }
 
     sim_shot_file = fopen(argv[3], "wb");

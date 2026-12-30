@@ -150,9 +150,8 @@ and keeps its own settings and files in flash that the vendor leaves unused
 Every release on this repo's GitHub **Releases** page carries the firmware built for a V1 board
 (no PSRAM) in the dual-boot layout above, with a `SHA256SUMS` file. It is built by
 `.github/workflows/release-firmware.yaml` from the tagged source; tags look like
-`v0.3.0-imsandli.1`, and the image reports its tag as its version. These are not the images in
-`addon/firmware/`: those are upstream's builds for HomeButton Studio's USB flashing, which
-replace the vendor firmware.
+`v0.3.0-imsandli.1`, and the image reports its tag as its version. Upstream's own images, the
+ones HomeButton Studio flashes, are a different thing: they replace the vendor firmware.
 
 | File | Write to |
 |---|---|

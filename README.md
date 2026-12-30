@@ -78,9 +78,9 @@ proxy, screenshots, LEDs, switching to the vendor firmware and back, a firmware 
 network, and recovery from an update download that stops halfway. Not tested: V2 boards, a
 third bar, Ethernet.
 
-HomeButton Studio (`addon/`) is still in the repo, unchanged. It has not been tried with this
-fork's firmware, and the V1 build here always uses the dual-boot layout, which Studio's USB
-flashing does not know. For Studio, use upstream.
+HomeButton Studio, upstream's visual editor and Home Assistant add-on, is not part of this fork
+(removed on 2026-12-30): it was never tried with this firmware, and its bundled images replace
+the vendor firmware. For Studio, use [upstream](https://github.com/balk77/HomeButton).
 
 Like upstream, this code was written with AI and tested by a human on the hardware above.
 
@@ -114,7 +114,6 @@ Everything about installing and using it is in **[server/README.md](server/READM
 │   ├── export_layout.py    prepare a layout with fixed values for the simulator
 │   ├── make_flash_package.py   collect the three files for the first flash
 │   └── sync_server.sh      refresh server/buttonplus_panel from a Home Assistant installation
-├── addon/                  upstream's HomeButton Studio, unchanged
 ├── docs/                   upstream's documentation of the firmware protocol, screenshots
 └── .github/workflows/      builds the firmware for a release
 ```

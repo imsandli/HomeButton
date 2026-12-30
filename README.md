@@ -62,6 +62,7 @@ the simulator (`tools/simulate.py --bars=N`); only two bars have run on real har
 | LEDs | per page, or through MQTT lights | from templates, with `blink` and `pulse` run by the panel |
 | Without the server | the last values stay | the keys are marked "offline" |
 | Failed update | — | the panel reconnects by itself, or restarts if a download stops moving |
+| Updates | from Studio | an update entity in Home Assistant offers this repository's releases |
 
 Also new: a key's display lights up briefly when the key goes down, a return to the first page
 after a time without a key press, and a simulator that draws a layout with the firmware's own UI

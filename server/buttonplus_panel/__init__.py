@@ -6,6 +6,7 @@ layout is a YAML file in the config folder; any text may be a template (layout.p
 
     buttonplus_panel:
       ota_base_url: https://ha.example.org       # only for firmware updates
+      firmware_repo: owner/repo                  # GitHub releases offered as updates (see update.py)
       panels:
         - name: hall
           mac: aabbccddeeff
@@ -13,6 +14,7 @@ layout is a YAML file in the config folder; any text may be a template (layout.p
 
 Key press → event `buttonplus_panel_button` (panel, slot, gesture, page).
 State → sensor.buttonplus_<name> (connected/disconnected, reset reason, memory …).
+Firmware → update.buttonplus_<name>_firmware (latest GitHub release, installed on request).
 Services: reload, screenshot, export, page, restart, boot_original, ota. The token is kept in
 .storage/buttonplus_panel.
 
@@ -52,6 +54,8 @@ DOMAIN = "buttonplus_panel"
 DOMAIN_ICONS = "buttonplus_panel_icons"  # rasterised icons, for all panels
 EVENT_BUTTON = "buttonplus_panel_button"
 SIGNAL_UPDATE = "buttonplus_panel_update_{}"
+DOMAIN_CONF = "buttonplus_panel_conf"
+DEFAULT_REPO = "imsandli/HomeButton"  # the fork this integration belongs to
 DEFAULT_TZ = "CET-1CEST,M3.5.0,M10.5.0/3"  # the firmware wants the POSIX notation
 HELLO_TIMEOUT = 10
 PATCH_DEBOUNCE = 0.2
@@ -74,6 +78,8 @@ CONFIG_SCHEMA = vol.Schema(
         DOMAIN: vol.Schema(
             {
                 vol.Optional("ota_base_url"): cv.url,
+                # "" switches the update entity off (no request to GitHub at all)
+                vol.Optional("firmware_repo", default=DEFAULT_REPO): vol.Any("", cv.matches_regex(r"^[\w.-]+/[\w.-]+$")),
                 vol.Optional("tz_posix", default=DEFAULT_TZ): cv.string,
                 vol.Required("panels"): vol.All(cv.ensure_list, [PANEL_SCHEMA]),
             }
@@ -382,6 +388,18 @@ class Panel:
             message["payload"] = payload
         await self._async_send(message)
 
+    async def async_start_ota(self, base: str | None, content: bytes, stall_after: int | None = None) -> dict:
+        """Offer the panel a firmware image; it downloads it from us and checks the SHA-256."""
+        self._require_connection()
+        if not base:
+            raise HomeAssistantError("ota_base_url is missing in the configuration")
+        sha = hashlib.sha256(content).hexdigest()
+        self.firmware = (sha, content)
+        self.firmware_stall_after = stall_after
+        url = f"{base.rstrip('/')}/api/buttonplus_panel/firmware/{self.name}/{sha}.bin"
+        await self.async_send_command("device.ota", {"url": url, "sha256": sha})
+        return {"url": url, "sha256": sha, "bytes": len(content)}
+
     def async_unload(self) -> None:
         if self._untrack:
             self._untrack.async_remove()
@@ -460,6 +478,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         panels[panel_conf["name"]] = Panel(hass, panel_conf, token, conf["tz_posix"])
     await store.async_save({"tokens": tokens})
     hass.data[DOMAIN] = panels
+    hass.data[DOMAIN_CONF] = conf
     hass.data[DOMAIN_ICONS] = {}
 
     for panel in panels.values():
@@ -536,20 +555,12 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
 
     async def ota(call: ServiceCall) -> ServiceResponse:
         panel = panel_of(call)
-        base = conf.get("ota_base_url")
-        if not base:
-            raise HomeAssistantError("ota_base_url is missing in the configuration")
         folder = Path(hass.config.path("buttonplus", "firmware")).resolve()
         source = (folder / call.data["file"]).resolve()
         if folder not in source.parents or not source.is_file():
             raise HomeAssistantError(f"no file {call.data['file']} in {folder}")
         content = await hass.async_add_executor_job(source.read_bytes)
-        sha = hashlib.sha256(content).hexdigest()
-        panel.firmware = (sha, content)
-        panel.firmware_stall_after = call.data.get("test_stall_after")
-        url = f"{base.rstrip('/')}/api/buttonplus_panel/firmware/{panel.name}/{sha}.bin"
-        await panel.async_send_command("device.ota", {"url": url, "sha256": sha})
-        return {"url": url, "sha256": sha, "bytes": len(content)}
+        return await panel.async_start_ota(conf.get("ota_base_url"), content, call.data.get("test_stall_after"))
 
     one_panel = vol.Schema({vol.Required("panel"): cv.string})
     hass.services.async_register(DOMAIN, "reload", reload)
@@ -567,4 +578,6 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     )
 
     hass.async_create_task(discovery.async_load_platform(hass, "sensor", DOMAIN, {}, config))
+    if conf["firmware_repo"]:
+        hass.async_create_task(discovery.async_load_platform(hass, "update", DOMAIN, {}, config))
     return True

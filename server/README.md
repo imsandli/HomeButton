@@ -106,6 +106,8 @@ the previous one stays; the error is shown in the `layout_error` attribute of th
 | `ota` | sends a firmware image from `buttonplus/firmware/` for download |
 | `boot_original` | dual boot: starts the vendor firmware again |
 
+And `update.buttonplus_<name>_firmware`, see "Firmware updates over the network".
+
 ## Looking at a layout without the panel
 
 `tools/simulate.py` renders an export with the firmware's real UI code, built for the host
@@ -170,7 +172,19 @@ For a later update over the network use `homebutton.bin` alone.
 
 ## Firmware updates over the network
 
-The service `ota` makes the panel download the image from `ota_base_url`, check its SHA-256 and
+**From the GitHub releases.** `update.buttonplus_<name>_firmware` shows the firmware the panel
+reports and the latest release of this repository, with its notes and an Install button. On
+Install, Home Assistant downloads `homebutton.bin` and `SHA256SUMS` from the release, checks the
+image against the checksum and offers it to the panel as described below; the panel itself never
+talks to GitHub and needs no internet access. Nothing installs by itself, because an update
+restarts the panel for about a minute. Install is refused when the panel is not connected, is
+not a V1 board, or its WiFi signal is below −75 dBm. Home Assistant asks GitHub for the release
+every six hours; `firmware_repo: ""` in the configuration switches the entity and that request
+off, `firmware_repo: owner/repo` points it at another fork. The entity needs firmware
+`v0.3.0-imsandli.3` or later to know the installed version; an older image is always offered the
+update.
+
+**From a file.** The service `ota` makes the panel download the image from `ota_base_url`, check its SHA-256 and
 restart into its other slot (`app1`/`app2`, never `app0`). The panel closes its server
 connection for the download, because two TLS connections do not fit into the memory of a V1
 board. A failed download leaves the running firmware in place, the panel reopens its server

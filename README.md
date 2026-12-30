@@ -158,8 +158,13 @@ of the general heap, whatever its keys show. Simulator, demo layout, fullest pag
 | 3 | 34.4 KB | 1.6 KB |
 
 Three bars draw correctly in the simulator, but with no room left in the pool: a page with a few
-more widgets would fail to draw. For three bars on a V1, raise `CONFIG_LV_MEM_SIZE` in
-`sdkconfig.defaults.v1` (the general heap has about 65 KB free to give) or keep the pages light.
+more widgets would fail to draw. Raising `CONFIG_LV_MEM_SIZE` to 48 KB gives three bars the room
+two bars have now (largest free block 9.8 KB on the same page). The price is the general heap,
+measured on the two-bar panel with such a build (2026-12-30): 57 KB free on the first page in
+place of 64 KB, and the lowest point during a layout reload on the heaviest page fell to 12.5 KB,
+right at the 12 KB below which the watchdog restarts the panel after a minute. A third bar takes
+another 4.6 KB of that heap. So three bars on a V1 want the larger pool *and* light pages; with
+pages as full as the weather page here it is not safe. The default pool stays at 40 KB.
 
 ## License and credit
 

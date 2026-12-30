@@ -152,6 +152,10 @@ class PanelFirmware(UpdateEntity):
         """
         return not installed_version.startswith(latest_version)
 
+    async def async_update(self) -> None:
+        """Ask GitHub now (action homeassistant.update_entity), without waiting for the next check."""
+        await self._release.async_check()
+
     async def async_release_notes(self) -> str | None:
         return self._release.notes
 

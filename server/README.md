@@ -179,7 +179,8 @@ image against the checksum and offers it to the panel as described below; the pa
 talks to GitHub and needs no internet access. Nothing installs by itself, because an update
 restarts the panel for about a minute. Install is refused when the panel is not connected, is
 not a V1 board, or its WiFi signal is below −75 dBm. Home Assistant asks GitHub for the release
-every six hours; `firmware_repo: ""` in the configuration switches the entity and that request
+every six hours, and at once with the action `homeassistant.update_entity` on the entity;
+`firmware_repo: ""` in the configuration switches the entity and that request
 off, `firmware_repo: owner/repo` points it at another fork. The entity needs firmware
 `v0.3.0-imsandli.3` or later to know the installed version; an older image is always offered the
 update.

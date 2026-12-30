@@ -10,8 +10,6 @@
 extern "C" {
 #endif
 
-#define OB_FW_VERSION "0.3.0"
-
 /**
  * @brief Start Core 0 W5500 Ethernet (if detected) or Wi-Fi STA, mDNS (_homebutton._tcp.local
  *        with NVS ws_url fallback), esp_websocket_client, and esp-mqtt tasks.

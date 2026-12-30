@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Render an exported layout with the firmware's own UI code and write PNGs.
 
-    tools/simulate.py [--one-piece] [export dir] [output dir]
+    tools/simulate.py [--one-piece] [--bars=N] [export dir] [output dir]
+
+--bars=N draws a panel with N bars (0 to 3, default 2).
 
 The memory figures are exact for this allocator: glibc's per-thread cache of freed blocks is
 switched off, because it would count freed blocks as used.
@@ -35,6 +37,7 @@ def docker(args, entrypoint):
 
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    bars = next((a.split("=", 1)[1] for a in sys.argv[1:] if a.startswith("--bars=")), "2")
     one_piece = "--one-piece" in sys.argv or not ((Path(args[0]) if args else CONFIG / "buttonplus" / "export" / os.environ.get("PANEL", "hall")) / "split.json").exists()
     source = "config.json" if one_piece else "split.json"
     export = Path(args[0]) if len(args) > 0 else CONFIG / "buttonplus" / "export" / os.environ.get("PANEL", "hall")
@@ -46,7 +49,7 @@ def main():
     pages = [p["id"] for p in json.loads((export / "config.json").read_text())["payload"]["pages"]]
     with tempfile.TemporaryDirectory() as tmp:
         script = " ; ".join(
-            f"rm -rf /fs/* ; GLIBC_TUNABLES=glibc.malloc.tcache_count=0 {os.environ.get('SIM_ENV', '')} /project/sim/build/sim /in/{source} /in/icons /out/{p}.shot {p} > /out/{p}.json 2> /out/{p}.log"
+            f"rm -rf /fs/* ; GLIBC_TUNABLES=glibc.malloc.tcache_count=0 {os.environ.get('SIM_ENV', '')} /project/sim/build/sim /in/{source} /in/icons /out/{p}.shot {p} {bars} > /out/{p}.json 2> /out/{p}.log"
             for p in pages
         )
         (Path(tmp) / "run.sh").write_text("#!/bin/sh\n" + script + "\n")

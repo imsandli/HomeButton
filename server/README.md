@@ -123,7 +123,7 @@ docker exec -i homeassistant python - /config/demo-layout.yaml /config/demo-expo
 tools/simulate.py <config folder>/demo-export out/  # PNG per page, and all pages side by side
 ```
 
-`SIM_ENV` passes settings to the simulator: `SIM_ENV="SIM_OFFLINE=1 SIM_WAIT_S=21"` shows the keys
+`tools/simulate.py --bars=N` draws a panel with N bars (0 to 3). `SIM_ENV` passes settings to the simulator: `SIM_ENV="SIM_OFFLINE=1 SIM_WAIT_S=21"` shows the keys
 marked offline, `SIM_ENV="SIM_PRESS=1r"` a press on the right key of bar 1.
 
 The export step runs with Home Assistant's Python because the icons come from its frontend.

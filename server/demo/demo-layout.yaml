@@ -35,6 +35,8 @@ pages:
     bar1_r: {icon: mdi_garage_open_variant_48, icon_color: '#F44336', sub_color: '#F44336', sub: Garage, label: Open}
     bar2_l: {icon: mdi_lock_48, icon_color: '#4CAF50', sub_color: '#4CAF50', sub: Door, label: Locked}
     bar2_r: {icon: mdi_lock_clock_48, icon_color: '#FFC800', sub_color: '#FFC800', sub: Auto-lock, label: Ready}
+    bar3_l: {icon: mdi_music_48, icon_color: '#FFC800', sub_color: '#FFC800', sub: Music, label: 'Off'}
+    bar3_r: {icon: mdi_shield_home_48, icon_color: '#4CAF50', sub_color: '#4CAF50', sub: Alarm, label: 'Off'}
 - id: weather
   name: Weather
   main:
@@ -96,6 +98,8 @@ pages:
     bar1_r: {icon: mdi_weather_rainy_48, icon_color: '#64B5F6', sub_color: '#64B5F6', sub: Rain, label: 0.4 mm, bg: '#12324F'}
     bar2_l: {icon: mdi_white_balance_sunny_48, icon_color: '#64B5F6', sub_color: '#64B5F6', sub: UV, label: '2'}
     bar2_r: {icon: mdi_image_filter_hdr_48, icon_color: '#64B5F6', sub_color: '#64B5F6', sub: Summit, label: -3°}
+    bar3_l: {icon: mdi_weather_sunset_down_48, icon_color: '#64B5F6', sub_color: '#64B5F6', sub: Sunset, label: '16:48'}
+    bar3_r: {icon: mdi_water_percent_48, icon_color: '#64B5F6', sub_color: '#64B5F6', sub: Humidity, label: 77 %}
 - id: power
   name: Power
   main:
@@ -149,6 +153,8 @@ pages:
     bar1_r: {icon: mdi_chart_bar_48, icon_color: '#B39DDB', sub_color: '#B39DDB', sub: Used 24 h, label: 14 kWh}
     bar2_l: {icon: mdi_arrow_down_bold_circle_48, icon_color: '#B39DDB', sub_color: '#B39DDB', sub: '12:00', label: 16.4 ct}
     bar2_r: {icon: mdi_arrow_up_bold_circle_48, icon_color: '#B39DDB', sub_color: '#B39DDB', sub: '18:00', label: 30.8 ct}
+    bar3_l: {icon: mdi_washing_machine_48, icon_color: '#B39DDB', sub_color: '#B39DDB', sub: Wash at, label: '12:00'}
+    bar3_r: {icon: mdi_home_lightning_bolt_48, icon_color: '#B39DDB', sub_color: '#B39DDB', sub: House, label: 0.8 kW}
 - id: heating
   name: Heating
   main:
@@ -173,6 +179,8 @@ pages:
     bar1_r: {icon: mdi_heat_pump_48, icon_color: '#FFC800', sub_color: '#FFC800', sub: Pump, label: idle}
     bar2_l: {icon: mdi_water_boiler_48, icon_color: '#FFC800', sub_color: '#FFC800', sub: Water, label: 57°}
     bar2_r: {icon: mdi_radiator_48, icon_color: '#FF6D00', sub_color: '#FF6D00', sub: Hallway, label: 13.4°}
+    bar3_l: {icon: mdi_bed_48, icon_color: '#FFC800', sub_color: '#FFC800', sub: Bedroom, label: 18.1°}
+    bar3_r: {icon: mdi_shower_48, icon_color: '#FFC800', sub_color: '#FFC800', sub: Bathroom, label: 17.6°}
 - id: solar
   name: Solar
   main:
@@ -269,3 +277,5 @@ pages:
     bar1_r: {icon: mdi_home_lightning_bolt_48, icon_color: '#FFC800', sub_color: '#FFC800', sub: House, label: 0.8 kW}
     bar2_l: {icon: mdi_battery_70_48, icon_color: '#4CAF50', sub_color: '#4CAF50', sub: Battery, label: 76 %}
     bar2_r: {icon: mdi_transmission_tower_export_48, icon_color: '#FFC800', sub_color: '#FFC800', sub: To grid, label: 1.6 kW}
+    bar3_l: {icon: mdi_car_electric_48, icon_color: '#FFC800', sub_color: '#FFC800', sub: Car, label: 62 %}
+    bar3_r: {icon: mdi_water_boiler_48, icon_color: '#FFC800', sub_color: '#FFC800', sub: Water, label: 57°}

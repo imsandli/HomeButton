@@ -58,6 +58,9 @@ def home():
             "bar1_r": key("mdi_garage_open_variant_48", "Garage", "Open", PROBLEM),
             "bar2_l": key("mdi_lock_48", "Door", "Locked", OK),
             "bar2_r": key("mdi_lock_clock_48", "Auto-lock", "Ready"),
+            # a third bar, if the panel has one; entries for bars that are not there are ignored
+            "bar3_l": key("mdi_music_48", "Music", "Off"),
+            "bar3_r": key("mdi_shield_home_48", "Alarm", "Off", OK),
         },
     }
 
@@ -100,6 +103,8 @@ def weather():
             "bar1_r": key("mdi_weather_rainy_48", "Rain", "0.4 mm", SKY, selected=VIEW != "wind"),
             "bar2_l": key("mdi_white_balance_sunny_48", "UV", "2", SKY),
             "bar2_r": key("mdi_image_filter_hdr_48", "Summit", "-3°", SKY),
+            "bar3_l": key("mdi_weather_sunset_down_48", "Sunset", "16:48", SKY),
+            "bar3_r": key("mdi_water_percent_48", "Humidity", "77 %", SKY),
         },
     }
 
@@ -127,6 +132,8 @@ def power():
             "bar1_r": key("mdi_chart_bar_48", "Used 24 h", "14 kWh", VIOLET),
             "bar2_l": key("mdi_arrow_down_bold_circle_48", "12:00", "16.4 ct", VIOLET),
             "bar2_r": key("mdi_arrow_up_bold_circle_48", "18:00", "30.8 ct", VIOLET),
+            "bar3_l": key("mdi_washing_machine_48", "Wash at", "12:00", VIOLET),
+            "bar3_r": key("mdi_home_lightning_bolt_48", "House", "0.8 kW", VIOLET),
         },
     }
 
@@ -149,6 +156,8 @@ def heating():
             "bar1_r": key("mdi_heat_pump_48", "Pump", "idle"),
             "bar2_l": key("mdi_water_boiler_48", "Water", "57°"),
             "bar2_r": key("mdi_radiator_48", "Hallway", "13.4°", ATTENTION),
+            "bar3_l": key("mdi_bed_48", "Bedroom", "18.1°"),
+            "bar3_r": key("mdi_shower_48", "Bathroom", "17.6°"),
         },
     }
 
@@ -173,6 +182,8 @@ def solar():
             "bar1_r": key("mdi_home_lightning_bolt_48", "House", "0.8 kW"),
             "bar2_l": key("mdi_battery_70_48", "Battery", "76 %", OK),
             "bar2_r": key("mdi_transmission_tower_export_48", "To grid", "1.6 kW"),
+            "bar3_l": key("mdi_car_electric_48", "Car", "62 %"),
+            "bar3_r": key("mdi_water_boiler_48", "Water", "57°"),
         },
     }
 

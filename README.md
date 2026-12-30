@@ -33,6 +33,14 @@ one helper in Home Assistant, the firmware needs no change for it.
 Without the server a key switches nothing in the house, so after 20 s the key displays say so
 and the dot at the bottom right turns red; paging still works.
 
+**Other panel sizes.** The firmware finds its bars at start, so the same layout file serves a
+panel with no bar, one, two or three; entries for a bar that is not there are ignored. Drawn by
+the simulator (`tools/simulate.py --bars=N`); only two bars have run on real hardware.
+
+| No bar | One bar | Three bars |
+|---|---|---|
+| ![Weather page without a bar](docs/screenshots/bars-0.png) | ![Weather page with one bar](docs/screenshots/bars-1.png) | ![Weather page with three bars](docs/screenshots/bars-3.png) |
+
 ## What is different from upstream
 
 | | Upstream HomeButton | This fork |
@@ -54,6 +62,10 @@ after a time without a key press, and a simulator that draws a layout with the f
 code and reports the memory each page needs.
 
 ## Status
+
+The V2 profile (`sdkconfig.defaults.v2`, upstream's: PSRAM, other pins, no dual boot) compiles
+with this fork's changes (2026-12-30) and has never run on a board. A V2 display's eight own LEDs
+are not reachable from the integration yet, which stops at LED 12.
 
 Runs on one Button+ V1 base with a V1 display and two bars: six pages, `wss://` through a
 proxy, screenshots, LEDs, switching to the vendor firmware and back, a firmware update over the
@@ -134,6 +146,20 @@ panel holds a 3 KB skeleton plus the visible page (21–38 KB in our layout); wi
 open, about 65 KB stay free. The lowest point is a firmware download (27 KB free), then a
 layout reload (39 KB). The number of pages no longer matters; the size of the largest page
 does. `tools/simulate.py` shows the figures per page before anything is flashed.
+
+Every bar costs about 5.6 KB of LVGL's own pool (40 KB on V1, `CONFIG_LV_MEM_SIZE`) and 4.6 KB
+of the general heap, whatever its keys show. Simulator, demo layout, fullest page:
+
+| Bars | Pool used | Largest free block in the pool |
+|---|---|---|
+| 0 | 17.4 KB | 19.9 KB |
+| 1 | 23.0 KB | 13.8 KB |
+| 2 | 28.7 KB | 7.7 KB |
+| 3 | 34.4 KB | 1.6 KB |
+
+Three bars draw correctly in the simulator, but with no room left in the pool: a page with a few
+more widgets would fail to draw. For three bars on a V1, raise `CONFIG_LV_MEM_SIZE` in
+`sdkconfig.defaults.v1` (the general heap has about 65 KB free to give) or keep the pages light.
 
 ## License and credit
 

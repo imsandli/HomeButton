@@ -41,6 +41,12 @@ the simulator (`tools/simulate.py --bars=N`); only two bars have run on real har
 |---|---|---|
 | ![Weather page without a bar](docs/screenshots/bars-0.png) | ![Weather page with one bar](docs/screenshots/bars-1.png) | ![Weather page with three bars](docs/screenshots/bars-3.png) |
 
+> **Three bars on a V1 are not safe with full pages.** Every bar costs memory whatever its keys
+> show. With three bars the drawing pool is full (1.6 KB left on the fullest demo page); with a
+> larger pool the free heap falls to the watchdog's restart limit during a layout reload. Use
+> light pages and the larger pool, or a V2 board. Figures and how they were measured:
+> [Memory on a V1 board](#memory-on-a-v1-board).
+
 ## What is different from upstream
 
 | | Upstream HomeButton | This fork |
@@ -140,6 +146,9 @@ fork adds (`device.health`, `ui.page_data`, `ui.page_active`, `ui.leds`, `ui.bri
 screenshot chunks, `device.boot_original`) are described in the headers under `firmware/main/include/`.
 
 ## Memory on a V1 board
+
+**In short:** no bar, one bar and two bars are fine. Three bars need a larger drawing pool and
+light pages, and are not safe with pages as full as the weather page shown above.
 
 A V1 has about 120–140 KB of free internal RAM after start and no PSRAM. With the split layout the
 panel holds a 3 KB skeleton plus the visible page (21–38 KB in our layout); with a TLS connection

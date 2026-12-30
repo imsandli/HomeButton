@@ -123,7 +123,9 @@ docker exec -i homeassistant python - /config/demo-layout.yaml /config/demo-expo
 tools/simulate.py <config folder>/demo-export out/  # PNG per page, and all pages side by side
 ```
 
-`tools/simulate.py --bars=N` draws a panel with N bars (0 to 3). `SIM_ENV` passes settings to the simulator: `SIM_ENV="SIM_OFFLINE=1 SIM_WAIT_S=21"` shows the keys
+`tools/simulate.py --bars=N` draws a panel with N bars (0 to 3). Check a three-bar layout this
+way before using it on a V1: the bars alone nearly fill the drawing pool, see "Memory on a V1
+board" in the main README. `SIM_ENV` passes settings to the simulator: `SIM_ENV="SIM_OFFLINE=1 SIM_WAIT_S=21"` shows the keys
 marked offline, `SIM_ENV="SIM_PRESS=1r"` a press on the right key of bar 1.
 
 The export step runs with Home Assistant's Python because the icons come from its frontend.
@@ -183,4 +185,4 @@ after that many bytes, to check this on a panel.
 One Button+ V1 base with a V1 display and two bars: boot from `app1`, `wss://` through a TLS
 proxy, six pages, screenshots, LEDs, switching to the vendor firmware and back, an update over
 the network, and an update download stopped on purpose after 226 KB (the panel was back on the
-server 36 s later). Not confirmed by eye yet: dimming at night, the LED effects. Not tested: V2 boards, a third bar, Ethernet.
+server 36 s later). Not confirmed by eye yet: dimming at night, the LED effects. Not tested: V2 boards, a third bar (on a V1 not safe with full pages, see the main README), Ethernet.

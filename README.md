@@ -14,9 +14,24 @@ These pages are drawn by the firmware's own UI code in the simulator, from the d
 [server/demo/](server/demo/). Each picture shows the large display and the four key displays
 of a panel with two bars.
 
-| Weather | Power prices | Solar |
+Captions and resting icons take the colour of their page (gold, blue for weather, violet for
+power), values are white, and a state has the same colour everywhere: green in order, orange
+needs attention, red a problem. A key shows the state of what it switches, not a command.
+
+**A key can choose what the large display shows.** On the weather page each key stands for one
+view; the key whose view is up has a blue background. The layout does this with templates and
+one helper in Home Assistant, the firmware needs no change for it.
+
+| Rain forecast | Wind, after a press on its key |
+|---|---|
+| ![Weather page with the rain forecast, the rain key highlighted](docs/screenshots/weather.png) | ![Weather page with the wind forecast, the wind key highlighted](docs/screenshots/weather-wind.png) |
+
+| Power prices | Solar | Without the server |
 |---|---|---|
-| ![Weather page](docs/screenshots/weather.png) | ![Power price page](docs/screenshots/power.png) | ![Solar page](docs/screenshots/solar.png) |
+| ![Power price page](docs/screenshots/power.png) | ![Solar page](docs/screenshots/solar.png) | ![Home page with the keys marked offline](docs/screenshots/offline.png) |
+
+Without the server a key switches nothing in the house, so after 20 s the key displays say so
+and the dot at the bottom right turns red; paging still works.
 
 ## What is different from upstream
 
@@ -29,16 +44,21 @@ of a panel with two bars.
 | Server address | `ws://` on the LAN | also `wss://` / `https://` with certificate check, for a TLS proxy |
 | Supervision | none | watchdog, health report every minute, screenshots |
 | Fonts | ASCII, ° and € | Latin-1, dashes, quotes, arrows, maths symbols |
+| Brightness | set through MQTT lights | the panel dims by its own clock and brightens on a key press, also without the server |
+| LEDs | per page, or through MQTT lights | from templates, with `blink` and `pulse` run by the panel |
+| Without the server | the last values stay | the keys are marked "offline" |
+| Failed update | — | the panel reconnects by itself, or restarts if a download stops moving |
 
-Also new: direct LED control from templates, a return to the first page after a time without a
-key press, and a simulator that draws a layout with the firmware's own UI code and reports the
-memory each page needs.
+Also new: a key's display lights up briefly when the key goes down, a return to the first page
+after a time without a key press, and a simulator that draws a layout with the firmware's own UI
+code and reports the memory each page needs.
 
 ## Status
 
-Runs on one Button+ V1 base with a V1 display and two bars: five pages, `wss://` through a
-proxy, screenshots, LEDs, switching to the vendor firmware and back, and a firmware update over
-the network. Not tested: V2 boards, a third bar, Ethernet.
+Runs on one Button+ V1 base with a V1 display and two bars: six pages, `wss://` through a
+proxy, screenshots, LEDs, switching to the vendor firmware and back, a firmware update over the
+network, and recovery from an update download that stops halfway. Not tested: V2 boards, a
+third bar, Ethernet.
 
 HomeButton Studio (`addon/`) is still in the repo, unchanged. It has not been tried with this
 fork's firmware, and the V1 build here always uses the dual-boot layout, which Studio's USB
@@ -104,14 +124,15 @@ profile (`sdkconfig.defaults.v2`) is upstream's and replaces the vendor firmware
 
 For pinouts, the binary icon format and the widget schema, see upstream's
 [docs/homebutton_studio_whitepaper.md](docs/homebutton_studio_whitepaper.md). The messages this
-fork adds (`device.health`, `ui.page_data`, `ui.page_active`, `ui.leds`, screenshot chunks,
-`device.boot_original`) are described in the headers under `firmware/main/include/`.
+fork adds (`device.health`, `ui.page_data`, `ui.page_active`, `ui.leds`, `ui.brightness`,
+screenshot chunks, `device.boot_original`) are described in the headers under `firmware/main/include/`.
 
 ## Memory on a V1 board
 
 A V1 has about 120–140 KB of free internal RAM after start and no PSRAM. With the split layout the
 panel holds a 3 KB skeleton plus the visible page (21–38 KB in our layout); with a TLS connection
-open, about 68 KB stay free. The number of pages no longer matters; the size of the largest page
+open, about 65 KB stay free. The lowest point is a firmware download (27 KB free), then a
+layout reload (39 KB). The number of pages no longer matters; the size of the largest page
 does. `tools/simulate.py` shows the figures per page before anything is flashed.
 
 ## License and credit

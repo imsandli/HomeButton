@@ -5,12 +5,15 @@
 # Icons: mdi_<name>_<size>, name as in Home Assistant with underscores (mdi_trash_can_48).
 
 global:
-  brightness: {main: 70, bars: 60}
+  # Dims by the panel's own clock, also without the server: between 22 and 6 o'clock, 90 s after
+  # the last key press, to main_dim/bars_dim (percent) and the LEDs to led_idle_scale (0…1).
+  brightness: {main: 70, bars: 60, idle_timeout_s: 90, main_dim: 25, bars_dim: 22, led_idle_scale: 0.5, dim_from_h: 22, dim_to_h: 6}
   home_after_s: 60            # back to the first page after this long without a key press
   main:
     bg: "#000000"
     widgets:
       - {id: dots, type: page_dots, align: bottom_mid, y: 3}
+      - {id: link, type: status_dot, align: bottom_right, x: 4, y: 3}   # green = server connected
   buttons:
     main_l: {short: {local: page_prev}}
     main_r: {short: {local: page_next}}
@@ -28,13 +31,17 @@ pages:
         - {id: sun, type: icon, align: top_right, x: 6, y: 66, icon_color: "#FFC800",
            icon: "mdi_weather_{{ 'sunny' if is_state('sun.sun', 'above_horizon') else 'night' }}_48"}
     bars:
+      # A key shows the state of what it switches; the icon colour says whether that is in order.
       bar1_l: {icon: mdi_lightbulb_48, sub: Light, label: "{{ 'On' if is_state('light.hall', 'on') else 'Off' }}"}
-      bar1_r: {icon: mdi_garage_variant_48, sub: Garage, label: "{{ 'Open' if is_state('cover.garage', 'open') else 'Closed' }}"}
-      bar2_l: {icon: mdi_lock_48, sub: Door, label: "{{ 'Locked' if is_state('lock.front_door', 'locked') else 'Open' }}"}
+      bar1_r: {icon: mdi_garage_variant_48, sub: Garage, label: "{{ 'Open' if is_state('cover.garage', 'open') else 'Closed' }}",
+               icon_color: "{{ '#F44336' if is_state('cover.garage', 'open') else '#4CAF50' }}"}
+      bar2_l: {icon: mdi_lock_48, sub: Door, label: "{{ 'Locked' if is_state('lock.front_door', 'locked') else 'Open' }}",
+               icon_color: "{{ '#4CAF50' if is_state('lock.front_door', 'locked') else '#F44336' }}"}
       bar2_r: {icon: mdi_thermometer_48, sub: Inside, label: "{{ states('sensor.indoor_temperature') }}°"}
 
 # LED number -> template returning "#RRGGBB" (empty = off). Per bar: left front, left back,
-# right front, right back; bar 1 = 0–3, bar 2 = 4–7.
+# right front, right back; bar 1 = 0–3, bar 2 = 4–7. After the colour an effect may follow, run
+# by the panel: blink (0.5 s on, 0.5 s off) or pulse (slow breathing).
 leds_dynamic:
   1: "{{ '#FF8000' if is_state('binary_sensor.bins_due', 'on') else '' }}"
-  5: "{{ '#FF0000' if is_state('binary_sensor.side_door', 'on') else '' }}"
+  5: "{{ '#FF0000 blink' if is_state('binary_sensor.side_door', 'on') else '' }}"

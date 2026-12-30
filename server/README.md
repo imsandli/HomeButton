@@ -118,9 +118,13 @@ heating, solar) and fixed values; the screenshots in `docs/screenshots/` are mad
 
 ```bash
 python3 server/demo/make_demo_layout.py            # writes demo-layout.yaml
+python3 server/demo/make_demo_layout.py wind       # the weather page after a press on the wind key
 docker exec -i homeassistant python - /config/demo-layout.yaml /config/demo-export < tools/export_layout.py
 tools/simulate.py <config folder>/demo-export out/  # PNG per page, and all pages side by side
 ```
+
+`SIM_ENV` passes settings to the simulator: `SIM_ENV="SIM_OFFLINE=1 SIM_WAIT_S=21"` shows the keys
+marked offline, `SIM_ENV="SIM_PRESS=1r"` a press on the right key of bar 1.
 
 The export step runs with Home Assistant's Python because the icons come from its frontend.
 
@@ -177,5 +181,6 @@ after that many bytes, to check this on a panel.
 ## Tested on
 
 One Button+ V1 base with a V1 display and two bars: boot from `app1`, `wss://` through a TLS
-proxy, five pages, screenshots, LEDs, switching to the vendor firmware and back, and an update
-over the network. Not tested: V2 boards, a third bar, Ethernet.
+proxy, six pages, screenshots, LEDs, switching to the vendor firmware and back, an update over
+the network, and an update download stopped on purpose after 226 KB (the panel was back on the
+server 36 s later). Not confirmed by eye yet: dimming at night, the LED effects. Not tested: V2 boards, a third bar, Ethernet.

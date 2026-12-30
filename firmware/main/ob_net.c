@@ -33,6 +33,7 @@
 #include "ob_storage.h"
 #include "ob_ui.h"
 #include "sts35.h"
+#include "esp_app_desc.h"
 #include "ws2812.h"
 
 static const char *TAG = "ob_net";
@@ -401,7 +402,9 @@ static void send_device_hello(void)
     cJSON *payload = cJSON_AddObjectToObject(root, "payload");
     cJSON_AddStringToObject(payload, "mac", s_mac_str);
     cJSON_AddStringToObject(payload, "token", s_prov.ws_token);
-    cJSON_AddStringToObject(payload, "firmware_version", OB_FW_VERSION);
+    /* The version of this very image (the release tag, or `git describe` of a local build),
+     * not a constant: the server is to see which build is running. */
+    cJSON_AddStringToObject(payload, "firmware_version", esp_app_get_description()->version);
 #if CONFIG_SPIRAM
     const char *board_str = "v2";
     cJSON_AddStringToObject(payload, "board", board_str);

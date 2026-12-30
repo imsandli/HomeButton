@@ -22,6 +22,7 @@
 #include "ob_ui.h"
 #include "serial_provision.h"
 #include "sts35.h"
+#include "esp_app_desc.h"
 #include "ws2812.h"
 
 static const char *TAG = "homebutton_main";
@@ -207,7 +208,7 @@ static void build_status_modal_body(char *buf, size_t buf_sz, int secs_left)
              net_line,
              s_boot_mac_colon,
              ws_ok ? "Connected" : "Offline",
-             OB_FW_VERSION,
+             esp_app_get_description()->version,
              hw,
              s_boot_topology.display_v2 ? "V2" : "V1",
              s_boot_topology.led_v2 ? "GRB" : "RGB",

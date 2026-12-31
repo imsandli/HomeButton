@@ -9,7 +9,8 @@ The vendor firmware stays on the panel. This firmware is installed next to it, a
 call switches back.
 
 **[Install it](#install)** · [Ready-made pages](server/example/README.md) ·
-[Write a layout](server/README.md#layout-file) · [All documentation](#documentation) ·
+[Write a layout](server/README.md#layout-file) · [Troubleshooting](server/TROUBLESHOOTING.md) ·
+[All documentation](#documentation) · [Changelog](CHANGELOG.md) ·
 [Releases](https://github.com/imsandli/HomeButton/releases)
 
 ![Six pages: home, weather, waste, power, music, leaving](docs/screenshots/example-pages.png)
@@ -110,6 +111,8 @@ buttonplus_panel:
       layout: buttonplus/panel.yaml
 ```
 
+Outside Central Europe, also set the [time zone](server/README.md#time-zone).
+
 **5. Connect the panel.** Home Assistant has now written a token for the panel to
 `<config>/.storage/buttonplus_panel`. Open the panel's USB port (the name differs per computer) ...
 
@@ -140,14 +143,22 @@ To put the panel back exactly as it was, write the backup:
 | You want to | Read |
 |---|---|
 | use the ready-made pages | [server/example/README.md](server/example/README.md) |
-| write or change a layout: widgets, keys, LEDs, brightness | [Layout file](server/README.md#layout-file) |
+| write or change a layout: templates, LEDs, brightness | [Layout file](server/README.md#layout-file) |
+| look up a widget, its settings, or what a key can do | [Widgets and keys](server/WIDGETS.md) |
+| set the time zone and other options | [Options](server/README.md#time-zone) |
+| solve a problem | [Troubleshooting](server/TROUBLESHOOTING.md) |
 | know the services, sensors and events in Home Assistant | [What Home Assistant gets](server/README.md#what-home-assistant-gets) |
 | see a layout without the panel | [Simulator](server/README.md#looking-at-a-layout-without-the-panel) |
-| update the firmware over the network | [Firmware updates](server/README.md#firmware-updates-over-the-network) |
+| update the firmware or the integration | [Updating](server/README.md#updating), [Firmware updates](server/README.md#firmware-updates-over-the-network) |
+| see what has changed | [Changelog](CHANGELOG.md) |
 | understand flashing and dual boot | [Prebuilt firmware](server/README.md#prebuilt-firmware-v1-dual-boot), [Dual boot](server/README.md#dual-boot-next-to-the-vendor-firmware-v1-16-mb-flash) |
 | build the firmware yourself | [Building the firmware](#building-the-firmware) |
 | know how much fits on a page | [Memory on a V1 board](#memory-on-a-v1-board) |
 | look up pinouts, widget schema and messages | [Specification](docs/homebutton_studio_whitepaper.md) |
+
+**Feedback is welcome**, also a short "it works on my panel":
+[open an issue](https://github.com/imsandli/HomeButton/issues/new/choose). For problems there is a
+form that asks for the right details; please leave out tokens and private data.
 
 ## What is different from upstream
 
@@ -200,12 +211,15 @@ Like upstream, this code was written with AI and tested by a human on the hardwa
 │   ├── example/            six ready-to-use pages: layout, sensors, automations
 │   ├── example-layout.yaml a small layout to start from
 │   ├── demo/               more page ideas (prices, heating, solar), with fixed values
+│   ├── WIDGETS.md          all widgets, key displays and key actions
+│   ├── TROUBLESHOOTING.md  problems and remedies
 │   └── README.md           installation, layout file, services, dual boot, updates
 ├── sim/                    the firmware's UI code built for the host (simulator)
 ├── tools/
 │   ├── simulate.py         render a layout export to PNG, with memory figures
 │   ├── render_example.py   test server/example/ in a throwaway Home Assistant, draw its pictures
 │   ├── example_house/      the invented house for that test
+│   ├── render_widgets.py   draw the picture in server/WIDGETS.md from its examples
 │   ├── fake_panel.py       plays a panel, to test the integration without hardware
 │   ├── test_server_core.py tests of the layout and screenshot code
 │   ├── test_server_panel.py    tests of what is sent to the panel, and in which order

@@ -1,0 +1,100 @@
+name: Problem
+description: Something does not work as described
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting this. The [troubleshooting page](https://github.com/imsandli/HomeButton/blob/main/server/TROUBLESHOOTING.md) may already have the answer.
+
+        **This page is public.** Please remove tokens, WiFi names and passwords, addresses and other private data from everything you paste or attach.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens, and what did you expect?
+      placeholder: On the weather page I press ... I expected ... Instead ...
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can it be repeated?
+      placeholder: |
+        1. ...
+        2. ...
+    validations:
+      required: false
+  - type: dropdown
+    id: area
+    attributes:
+      label: What is it about?
+      options:
+        - Installation or first flash
+        - Connection to Home Assistant
+        - Layout, widgets or icons
+        - Keys or LEDs
+        - Firmware update
+        - Ready-made example pages
+        - Documentation
+        - Something else
+    validations:
+      required: true
+  - type: dropdown
+    id: board
+    attributes:
+      label: Button+ board
+      description: A short press on the CONFIG button shows it ("HW").
+      options: [V1, V2, I don't know]
+    validations:
+      required: true
+  - type: dropdown
+    id: bars
+    attributes:
+      label: Number of bars
+      options: ["0", "1", "2", "3"]
+    validations:
+      required: true
+  - type: input
+    id: firmware
+    attributes:
+      label: Firmware version
+      description: Attribute firmware_version of sensor.buttonplus_<name>, or "FW" on the status screen.
+      placeholder: v0.3.0-imsandli.4
+    validations:
+      required: true
+  - type: input
+    id: ha
+    attributes:
+      label: Home Assistant version
+      placeholder: 2026.12.4
+    validations:
+      required: false
+  - type: textarea
+    id: sensor
+    attributes:
+      label: Attributes of sensor.buttonplus_<name>
+      description: Developer tools, States. Please leave out the IP address.
+      render: yaml
+    validations:
+      required: false
+  - type: textarea
+    id: log
+    attributes:
+      label: Log lines with buttonplus_panel
+      render: text
+    validations:
+      required: false
+  - type: textarea
+    id: layout
+    attributes:
+      label: The part of the layout it is about
+      render: yaml
+    validations:
+      required: false
+  - type: checkboxes
+    id: private
+    attributes:
+      label: Private data
+      options:
+        - label: I have removed tokens, passwords and other private data.
+          required: true

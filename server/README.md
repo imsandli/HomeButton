@@ -62,14 +62,41 @@ This is the Home Assistant part with all options.
 The panel connects to `/api/buttonplus_panel/ws` and identifies itself with MAC and token. That
 endpoint and the firmware download need no Home Assistant login; the token is the only check.
 
+**All options** under `buttonplus_panel:`
+
+| Key | Meaning |
+|---|---|
+| `panels` | required: a list with `name` (small letters, digits, underscores), `mac` and `layout` |
+| `tz_posix` | time zone of the panels, see below. Default: Central Europe |
+| `ota_base_url` | address under which the panel reaches Home Assistant, for firmware updates |
+| `firmware_repo` | where the update entity looks for releases; `""` switches it off |
+
+### Time zone
+
+The panel shows the clock and dims by itself, so it has to know its time zone. **It does not take it
+from Home Assistant:** without `tz_posix` it uses Central European time. The value is in POSIX
+notation, with the rules for daylight saving time:
+
+| Region | `tz_posix` |
+|---|---|
+| Central Europe (default) | `CET-1CEST,M3.5.0,M10.5.0/3` |
+| United Kingdom, Ireland, Portugal | `GMT0BST,M3.5.0/1,M10.5.0` |
+| Finland, Greece, Baltic states | `EET-2EEST,M3.5.0/3,M10.5.0/4` |
+| New York | `EST5EDT,M3.2.0,M11.1.0` |
+| Los Angeles | `PST8PDT,M3.2.0,M11.1.0` |
+| Sydney | `AEST-10AEDT,M10.1.0,M4.1.0/3` |
+
+For any other zone, the last line of its file on a Linux system has it:
+`tail -n 1 /usr/share/zoneinfo/Asia/Tokyo`. Write the value in quotes and restart Home Assistant.
+
 ## Layout file
 
 `global` holds what every page shares, `pages` the pages, `leds_dynamic` the LEDs. A page has
 `main.widgets` for the large display and `bars` for the small displays (`bar1_l`, `bar1_r`,
 `bar2_l`, …), each with `icon`, `sub` (small line) and `label` (large line).
 
-- Widgets: `label`, `clock`, `icon`, `divider`, `bar_graph`, `page_dots`, `media_player`. Every widget needs an
-  `id`; at most 48 widgets per page including the global ones.
+- **All widget types with their settings, key displays and key actions: [WIDGETS.md](WIDGETS.md).**
+  Every widget needs an `id`; at most 48 widgets per page including the global ones.
 - Any text on a widget or a bar may be a template. The server watches the entities in it and
   sends a patch when the result changes. Elsewhere (page name, `main.bg`, `leds`, `buttons`,
   `global.brightness`) a template is refused, because the panel cannot change those values. A template for `bars`, `draw`, `x_labels` or `y_labels` must return JSON.
@@ -237,6 +264,27 @@ connection and the sensor shows why (`ota_error`). A supervisor restarts the pan
 download has not moved for 45 s, takes longer than 10 min, or the server connection is not back
 2 min after a failure. `test_stall_after: <bytes>` on the service makes the server stop sending
 after that many bytes, to check this on a panel.
+
+## Updating
+
+The firmware and the integration are updated separately. Update the integration first.
+
+**Integration**, from a new version of this repository:
+
+1. Read the [changelog](../CHANGELOG.md).
+2. Move the old folder `<config>/custom_components/buttonplus_panel/` out of `custom_components`
+   and keep it until the new one works.
+3. Copy `server/buttonplus_panel/` from the new version to its place and restart Home Assistant.
+
+Layout and token stay as they are; the panel reconnects by itself. The ready-made pages are your own
+copy: later changes in [example/](example/) don't reach you by themselves.
+
+**Firmware:** see "Firmware updates over the network" above.
+
+| Feature | Needs firmware |
+|---|---|
+| Installed version shown in the update entity | `v0.3.0-imsandli.3` |
+| Complete album covers, "offline" mark, time zone kept after a restart | the release after `v0.3.0-imsandli.4` |
 
 ## Tested on
 

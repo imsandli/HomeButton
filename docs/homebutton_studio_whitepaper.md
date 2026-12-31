@@ -75,7 +75,7 @@ The panel opens one WebSocket to the server and uses it in both directions. Only
 
 ### Embedded Typography (`font`, `size`, `color`)
 Every text-bearing element (`stat_block` label/value/unit, `clock`, `bar` label/sub, `media_player`) supports independent **`font`**, **`size`**, and **`color`** (hex string `"#FFFFFF"`):
-* **`montserrat`** (bpp 8): sizes `14`, `16`, `18`, `24`, `28` (range `0x20-0x7E, 0xB0, 0x20AC` for `°` and `€`).
+* **`montserrat`** (bpp 8): sizes `14`, `16`, `18`, `24`, `28`. This fork adds the Latin-1 supplement, dashes, quotes, arrows, maths symbols, triangles and squares (list: `firmware/tools/gen_fonts.py`).
 * **`7segment`** (bpp 4): sizes `24`, `64` (optional clock/date styling).
 
 ### Shared SPI & MCP23008 Chip-Select Arbitration
@@ -166,5 +166,6 @@ idf.py -B build_v2 merge-bin -o homebutton-v2.bin
 
 # HomeButton V1 (No PSRAM, SPI CLK=36/MOSI=35/DC=37, MCP I2C=47/48)
 idf.py -B build_v1 -D SDKCONFIG="build_v1/sdkconfig" -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.v1" set-target esp32s3 build
-idf.py -B build_v1 merge-bin -o homebutton-v1.bin
 ```
+
+**Do not use `merge-bin` or the flash command that `idf.py` prints for V1.** Both put the firmware at 0x10000, where the vendor firmware is. `tools/make_flash_package.py` collects the three files for the dual-boot installation, see [server/README.md](../server/README.md#dual-boot-next-to-the-vendor-firmware-v1-16-mb-flash). The V2 build has no dual boot: its merged image replaces everything on the panel.

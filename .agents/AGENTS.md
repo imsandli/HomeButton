@@ -39,7 +39,7 @@ Follow the full system specification in @docs/homebutton_studio_whitepaper.md (v
   - `montserrat` (bpp 8): sizes `14`, `16`, `18`, `24`, `28` (glyph range `0x20-0x7E,0xB0,0x20AC` for `°` and `€`).
   - `7segment` (bpp 4): sizes `24`, `64`.
 - **Binary Asset Frames (`OBIC`):** Pack binary WebSocket frames (`opcode 0x02`) with the 41-byte `OBIC` header (`4B` `"OBIC"`, `32B` null-padded `asset_id`, `uint16` width, `uint16` height, `uint8` format `0x01=A8` / `0x02=RGB565`).
-- **Media Player Widget:** Album art comes from the server as an `OBIC` frame (`120x120` byte-swapped `RGB565`, `asset_id: "media_cover_active"`)—never perform direct HTTPS image fetches on the ESP32. The integration does not send album art yet.
+- **Media Player Widget:** Album art comes from the server as an `OBIC` frame (byte-swapped `RGB565`, `cover_size` 32–160 pixels, `asset_id` beginning with `media_cover`)—never perform direct HTTPS image fetches on the ESP32. The address of a picture contains an access token: never send it to the panel or log it.
 - **Server Endpoints:** The integration serves the device WebSocket (`/api/buttonplus_panel/ws`, authenticated with MAC and `ws_token`) and firmware images (`/api/buttonplus_panel/firmware/…`) on Home Assistant's own address, without a port of its own. Never log or commit a `ws_token`.
 
 ## 3. Build & Verification Workflow

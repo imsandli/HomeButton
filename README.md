@@ -113,6 +113,7 @@ Everything about installing and using it is in **[server/README.md](server/READM
 │   ├── fake_panel.py       plays a panel, to test the integration without hardware
 │   ├── test_server_core.py tests of the layout and screenshot code
 │   ├── test_server_panel.py    tests of what is sent to the panel, and in which order
+│   ├── test_server_cover.py    tests of the album covers
 │   ├── check_vendor_slot.py    tells from a backup which slot the vendor firmware runs from
 │   ├── export_layout.py    prepare a layout with fixed values for the simulator
 │   ├── make_flash_package.py   collect the three files for the first flash

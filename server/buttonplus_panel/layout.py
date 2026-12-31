@@ -10,6 +10,9 @@ Without Home Assistant imports, so it can be tested on its own. The format is th
   an effect the panel runs itself: "#FF0000 blink" (0.5 s on, 0.5 s off) or "#FF0000 pulse".
 - `brightness_dynamic`: `main`, `bars` (backlight in percent) and `leds` (factor 0…1) as templates,
   for example to dim at night. `global.brightness` stays the value the panel starts with.
+- `cover` on a `media_player` widget: a template with the address of the picture (`entity_picture`
+  of a media player), empty = none. The server converts the picture (covers.py), sends it and
+  gives the panel only its name (`cover_asset_id`).
 
 Documentation: server/README.md
 """
@@ -27,6 +30,7 @@ MAX_ID = 31
 MAX_CONFIG_BYTES = 200 * 1024  # the firmware accepts at most 256 KiB per message
 WARN_CONFIG_BYTES = 24 * 1024  # V1 has no PSRAM: the configuration lives as a tree in RAM
 LED_COUNT = 13
+MIN_COVER, DEFAULT_COVER, MAX_COVER = 32, 120, 160  # pixels, the firmware's limits
 BRIGHTNESS_KEYS = ("main", "bars", "leds")
 JSON_KEYS = {"bars", "draw", "x_labels", "y_labels"}  # a template returns JSON here
 BAR_SLOT = re.compile(r"^bar[1-3]_[lr]$")
@@ -86,6 +90,21 @@ class Slot:
     key: str
 
 
+@dataclass(frozen=True)
+class Cover:
+    """The album cover of a media_player widget."""
+
+    page: str
+    widget: str
+    size: int
+    source: str  # template (or fixed text) with the address of the picture
+
+    @property
+    def asset_id(self) -> str:
+        # The firmware treats names that begin with media_cover as covers. One per widget.
+        return f"media_cover_{zlib.crc32(f'{self.page}/{self.widget}'.encode()):08x}"
+
+
 class Layout:
     def __init__(self, raw: Any) -> None:
         if not isinstance(raw, dict):
@@ -94,6 +113,8 @@ class Layout:
         self.slots: dict[Slot, Any] = {}
         self.leds: dict[int, str] = {}
         self.brightness: dict[str, str] = {}
+        self.covers: list[Cover] = []
+        self.with_picture: set[str] = set()  # asset ids of the covers that have a picture now
         self._by_template: dict[str, list[Slot]] = {}
         self._validate()
         text = json.dumps(self._static(), sort_keys=True, ensure_ascii=False)
@@ -147,7 +168,10 @@ class Layout:
                     raise LayoutError(f"{name}: duplicate widget id: {wid}")
                 ids.add(wid)
                 for key, value in w.items():
-                    self._add_slot(Slot(name, "widgets", wid, key), value)
+                    if key == "cover":
+                        self._add_cover(name, w)
+                    else:
+                        self._add_slot(Slot(name, "widgets", wid, key), value)
             if name == "global":
                 n_global = len(widgets)
             elif n_global + len(widgets) > MAX_WIDGETS:
@@ -187,6 +211,15 @@ class Layout:
             raise LayoutError(f"brightness_dynamic: a mapping with {', '.join(BRIGHTNESS_KEYS)}")
         self.brightness = {key: str(value) for key, value in brightness.items()}
 
+    def _add_cover(self, page: str, widget: dict) -> None:
+        where = f"{page}/{widget['id']}"
+        if widget["type"] != "media_player" or not isinstance(widget["cover"], str):
+            raise LayoutError(f"{where}: cover is a text and only for a media_player")
+        size = widget.get("cover_size", DEFAULT_COVER)
+        if not isinstance(size, int) or not MIN_COVER <= size <= MAX_COVER:
+            raise LayoutError(f"{where}: cover_size {MIN_COVER}–{MAX_COVER}, not {size!r}")
+        self.covers.append(Cover(page, widget["id"], size, widget["cover"]))
+
     def _add_slot(self, slot: Slot, value: Any) -> None:
         found = _templates_in(value)
         if not found:
@@ -206,6 +239,7 @@ class Layout:
         out = dict.fromkeys(self._by_template)
         out.update(dict.fromkeys(t for t in self.leds.values() if is_template(t)))
         out.update(dict.fromkeys(t for t in self.brightness.values() if is_template(t)))
+        out.update(dict.fromkeys(c.source for c in self.covers if is_template(c.source)))
         return list(out)
 
     def slots_for(self, template: str) -> list[Slot]:
@@ -214,19 +248,32 @@ class Layout:
     def led_numbers_for(self, template: str) -> list[int]:
         return [n for n, t in self.leds.items() if t == template]
 
+    def is_cover(self, template: str) -> bool:
+        return any(cover.source == template for cover in self.covers)
+
     def is_brightness(self, template: str) -> bool:
         return template in self.brightness.values()
 
     # -- Messages ---------------------------------------------------------------------------
 
+    def _cover_name(self, cover: Cover) -> str:
+        return cover.asset_id if cover.asset_id in self.with_picture else ""
+
+    def cover_message(self, cover: Cover) -> dict:
+        """ui.patch that shows the cover, or the placeholder when there is no picture."""
+        widgets = {cover.widget: {"cover_asset_id": self._cover_name(cover)}}
+        return {"v": 1, "type": "ui.patch", "payload": {"page": cover.page, "widgets": widgets}}
+
     def _rendered(self, lookup: Lookup) -> dict[str, dict]:
         rendered = {}
+        covers = {(cover.page, cover.widget): self._cover_name(cover) for cover in self.covers}
         for name, layer in self._layers():
             out = _render({k: v for k, v in layer.items() if k not in ("main", "bars")}, lookup)
             if layer.get("main"):
                 main = _render({k: v for k, v in layer["main"].items() if k != "widgets"}, lookup)
                 main["widgets"] = [
-                    {k: _render_key(k, v, lookup) for k, v in w.items()}
+                    {k: _render_key(k, v, lookup) for k, v in w.items() if k != "cover"}
+                    | ({"cover_asset_id": covers[name, w["id"]]} if (name, w["id"]) in covers else {})
                     for w in (layer["main"].get("widgets") or [])
                 ]
                 out["main"] = main

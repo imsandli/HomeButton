@@ -21,7 +21,7 @@ ASSET = re.compile(r"^mdi_([a-z0-9_]+)_(\d{1,3})$")
 MAX_ASSET_ID = 32
 VIEWBOX = 24.0
 SUBROWS = 4
-_HEADER = struct.Struct("<4s32sHHB")  # "OBIC", id, width, height, format
+HEADER = struct.Struct("<4s32sHHB")  # "OBIC", id, width, height, format
 _FORMAT_A8 = 1
 _TOKEN = re.compile(r"([MmLlHhVvCcSsQqTtAaZz])|(-?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)")
 _ARGS = {"M": 2, "L": 2, "H": 1, "V": 1, "C": 6, "S": 4, "Q": 4, "T": 2, "A": 7, "Z": 0}
@@ -226,7 +226,7 @@ def rasterize(path: str, size: int) -> bytes:
 
 def frame(asset_id: str, size: int, pixels: bytes) -> bytes:
     """Binary message for the panel: 41 byte header, then the mask."""
-    return _HEADER.pack(b"OBIC", asset_id.encode(), size, size, _FORMAT_A8) + pixels
+    return HEADER.pack(b"OBIC", asset_id.encode(), size, size, _FORMAT_A8) + pixels
 
 
 def build(mdi_dir: Path, asset_id: str) -> bytes:

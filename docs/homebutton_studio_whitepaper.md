@@ -90,11 +90,11 @@ Every text-bearing element (`stat_block` label/value/unit, `clock`, `bar` label/
 ### Binary Asset Frames (`OBIC` — Icons & Live Album Art)
 Binary WebSocket frames (`opcode 0x02`) use a fixed 41-byte header:
 * `4B` Magic: `"OBIC"`
-* `32B` Null-padded `asset_id` (e.g., `"mdi_solar_power_48"` or `"media_cover_active"`)
+* `32B` Null-padded `asset_id` (e.g., `"mdi_solar_power_48"` or `"media_cover_1a2b3c4d"`)
 * `uint16` `width`, `uint16` `height`
 * `uint8` `format`: `0x01` = LVGL `A8` alpha mask (tintable with hex `color`), `0x02` = LVGL `RGB565` (full-color album art).
 
-For **Media Player album art**, the firmware shows an `RGB565` image of at most `120×120` (byte-swapped) that the server sends as an `OBIC` frame with `asset_id: "media_cover_active"`, so the ESP32 never fetches images itself. The integration does not send album art yet; it sends `A8` icons only.
+For **Media Player album art**, the firmware shows a square, byte-swapped `RGB565` image of `cover_size` pixels (32–160, default 120) that the server sends as an `OBIC` frame, so the ESP32 never fetches images itself. A name that begins with `media_cover` marks the frame as a cover, and the widget's `cover_asset_id` says which one it shows (`media_cover_active` if the key is missing, empty = the music note). The integration names covers `media_cover_<crc32>`, one per widget. It sends them only while their page is visible: first the picture, then the name in a `ui.patch`. A V1 stores the cover in flash and draws it from there in strips of 8 lines.
 
 ### Typography-Enabled `stat_block` Schema
 ```json
@@ -130,7 +130,7 @@ Supports state icon mapping (`playing`, `paused`, `idle`, `off`, `buffering`), l
 }
 ```
 
-The keys have no media actions of their own: a Home Assistant automation reacts to the key event (section 6). With the integration, set `show_cover` to `false`.
+The keys have no media actions of their own: a Home Assistant automation reacts to the key event (section 6). With the integration, the picture comes from the key `cover` in the YAML layout (see [server/README.md](../server/README.md)); set `show_cover` to `false` for a widget without one.
 
 ### Canonical `ui.config` Envelope & Bar Rotation
 Both `global` and `pages[]` share `main`, `bars`, `buttons`, and `leds`:

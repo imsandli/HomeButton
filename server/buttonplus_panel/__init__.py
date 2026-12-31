@@ -32,10 +32,12 @@ import re
 import secrets
 import time
 from typing import Any
+from urllib.parse import urlsplit
 
 from aiohttp import WSMsgType, web
 import voluptuous as vol
 
+from homeassistant.components import media_player
 from homeassistant.components.http import HomeAssistantView
 from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse, callback
 from homeassistant.exceptions import HomeAssistantError, TemplateError
@@ -46,8 +48,8 @@ from homeassistant.helpers.storage import Store
 from homeassistant.helpers.template import Template
 from homeassistant.util.yaml import load_yaml
 
-from . import icons
-from .layout import Layout, LayoutError, Slot
+from . import covers, icons
+from .layout import Cover, Layout, LayoutError, Slot, is_template
 from .screenshot import Screenshot
 
 DOMAIN = "buttonplus_panel"
@@ -61,6 +63,9 @@ HELLO_TIMEOUT = 10
 PATCH_DEBOUNCE = 0.2
 WELCOME_EVERY = 6 * 3600  # resets the panel's clock
 SCREENSHOT_TIMEOUT = 20
+COVER_TIMEOUT = 10
+COVER_RETRIES = (3, 6, 12, 20)  # seconds to wait before each further attempt at a cover
+PLAYER_PICTURE = "/api/media_player_proxy/"  # entity_picture of a media player: this + entity id
 FIRMWARE_STALL_SECONDS = 300
 MAX_MESSAGE = 512 * 1024
 MAC = re.compile(r"^[0-9a-f]{12}$")
@@ -124,6 +129,10 @@ class Panel:
         self.firmware: tuple[str, bytes] | None = None  # (sha256, content) of the update in progress
         self.firmware_stall_after: int | None = None  # test: stop sending after this many bytes
         self._device_icons: set[str] = set()  # what the panel has stored already
+        self._covers: dict[str, tuple[str, bytes]] = {}  # asset id → (address, message for the panel)
+        self._device_covers: dict[str, bytes] = {}  # asset id → what this connection has sent
+        self._cover_tries = 0
+        self._cover_retry: asyncio.TimerHandle | None = None
         # Split layout (the firmware reports split_pages): the panel keeps only the visible page
         # in memory and reports it (ui.page_active); only its values and the global ones are sent.
         self.split = False
@@ -144,6 +153,7 @@ class Panel:
         self.layout_error = None
         self.layout = layout
         self._clear_dirty()  # they belong to the old layout
+        self._covers = {}  # the size may have changed
         if self._untrack:
             self._untrack.async_remove()
             self._untrack = None
@@ -186,6 +196,8 @@ class Panel:
             self._dirty_slots.extend(self.layout.slots_for(text))
             self._dirty_leds.extend(self.layout.led_numbers_for(text))
             self._dirty_brightness = self._dirty_brightness or self.layout.is_brightness(text)
+            if self.layout.is_cover(text):
+                self.hass.async_create_task(self._async_send_covers())
         if (self._dirty_slots or self._dirty_leds or self._dirty_brightness) and self._flush_handle is None:
             self._flush_handle = self.hass.loop.call_later(PATCH_DEBOUNCE, self._flush)
 
@@ -226,6 +238,97 @@ class Panel:
                 return  # a new connection came meanwhile and gets everything on its own
             if self.layout is not None and self.active_page == page:
                 await self._async_send_all(self.layout.patch_messages(self.layout.slots_of_page(page), self._lookup))
+        await self._async_send_covers()
+
+    # -- Covers -----------------------------------------------------------------------------------
+
+    def _cover_address(self, cover: Cover) -> str:
+        return self._lookup(cover.source) if is_template(cover.source) else cover.source
+
+    async def _async_cover(self, layout: Layout, cover: Cover, address: str) -> bytes | None:
+        """The cover as a message for the panel; None when there is none or it cannot be read."""
+        known = self._covers.get(cover.asset_id)
+        if known is not None and known[0] == address:
+            return known[1]
+        data = None
+        try:
+            async with asyncio.timeout(COVER_TIMEOUT):
+                if address.startswith(PLAYER_PICTURE):
+                    entity_id = urlsplit(address).path.removeprefix(PLAYER_PICTURE)
+                    player = self.hass.data[media_player.DATA_COMPONENT].get_entity(entity_id)
+                    if player is not None:
+                        data, _ = await player.async_get_media_image()
+                elif address.startswith(("http://", "https://")):
+                    data, _ = await media_player.async_fetch_image(_LOGGER, self.hass, address)
+            if not data:
+                return None
+            message = await self.hass.async_add_executor_job(covers.build, cover.asset_id, data, cover.size)
+        except Exception as err:  # noqa: BLE001  the player's integration may raise anything
+            # without the address: it contains the player's access token
+            _LOGGER.warning("%s: no cover for %s/%s: %s", self.name, cover.page, cover.widget, str(err) or type(err).__name__)
+            return None
+        if layout is self.layout:
+            self._covers[cover.asset_id] = (address, message)
+        return message
+
+    def _cover_visible(self, cover: Cover) -> bool:
+        return not self.split or cover.page in ("global", self.active_page)
+
+    def _stop_cover_retry(self) -> None:
+        if self._cover_retry is not None:
+            self._cover_retry.cancel()
+            self._cover_retry = None
+
+    def _retry_covers_later(self) -> None:
+        """A player on a weak WiFi link often delivers its picture on a later attempt."""
+        self._stop_cover_retry()
+        if self._cover_tries >= len(COVER_RETRIES):
+            return
+
+        def retry() -> None:
+            self._cover_retry = None
+            self.hass.async_create_task(self._async_send_covers(retry=True))
+
+        self._cover_retry = self.hass.loop.call_later(COVER_RETRIES[self._cover_tries], retry)
+        self._cover_tries += 1
+
+    async def _async_send_covers(self, retry: bool = False) -> None:
+        """Send the covers of the visible page. The picture goes first, then its name.
+
+        Only for the visible page: the panel writes every cover to flash.
+        """
+        if not retry:  # a new title, or the page was opened: count from the start
+            self._stop_cover_retry()
+            self._cover_tries = 0
+        failed = False
+        layout, ws = self.layout, self.ws
+        if layout is None or ws is None:
+            return
+        for cover in layout.covers:
+            if not self._cover_visible(cover):
+                continue
+            address = self._cover_address(cover)
+            message = await self._async_cover(layout, cover, address)  # may take seconds: not under the lock
+            lock = self._send_lock
+            async with lock:
+                if self.ws is not ws or self.layout is not layout or lock is not self._send_lock:
+                    return  # a new connection or layout sends its own
+                if address != self._cover_address(cover) or not self._cover_visible(cover):
+                    continue  # the next title is already on its way, or the page was left
+                if message is None:
+                    failed = failed or bool(address)  # no address = no picture, nothing to repeat
+                    layout.with_picture.discard(cover.asset_id)
+                else:
+                    layout.with_picture.add(cover.asset_id)
+                    if self._device_covers.get(cover.asset_id) != message:
+                        try:
+                            await ws.send_bytes(message)
+                        except (ConnectionError, RuntimeError):
+                            return
+                        self._device_covers[cover.asset_id] = message
+                await self._async_send(layout.cover_message(cover))
+        if failed:
+            self._retry_covers_later()
 
     def _wanted(self, slots: list[Slot]) -> list[Slot]:
         """With a split layout only values of the visible page and the global ones."""
@@ -305,6 +408,8 @@ class Panel:
             await self._async_send_all(messages)
             if device_rev != layout.rev:
                 _LOGGER.info("%s: layout rev %s sent (the panel had %s)", self.name, layout.rev, device_rev)
+        if not self.split:  # otherwise when the panel reports its visible page
+            self.hass.async_create_task(self._async_send_covers())
 
     async def async_handle(self, ws: web.WebSocketResponse, hello: dict) -> None:
         """Runs as long as the panel is connected."""
@@ -319,6 +424,7 @@ class Panel:
         self.active_page = None
         cached = hello.get("cached_icons")
         self._device_icons = {str(i) for i in cached} if isinstance(cached, list) else set()
+        self._device_covers = {}
         if hello.get("watchdog_reason") or hello.get("reset_reason") not in ("power_on", "software", None):
             _LOGGER.warning(
                 "%s: the panel restarted: %s / %s",
@@ -439,6 +545,7 @@ class Panel:
             self._untrack.async_remove()
         if self._flush_handle:
             self._flush_handle.cancel()
+        self._stop_cover_retry()
 
 
 class PanelSocketView(HomeAssistantView):
@@ -552,6 +659,14 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         panel = panel_of(call)
         if panel.layout is None:
             raise HomeAssistantError(f"no valid layout: {panel.layout_error}")
+        layout, pictures = panel.layout, {}
+        for cover in layout.covers:
+            picture = await panel._async_cover(layout, cover, panel._cover_address(cover))
+            if picture is None:
+                layout.with_picture.discard(cover.asset_id)
+            else:
+                layout.with_picture.add(cover.asset_id)
+                pictures[cover.asset_id] = picture
         try:
             message = panel.layout.config_message(panel._lookup)
             split = panel.layout.split_messages(panel._lookup)
@@ -566,6 +681,8 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
                 old.unlink()
             (folder / "config.json").write_text(json.dumps(message, ensure_ascii=False))
             (folder / "split.json").write_text(json.dumps(split, ensure_ascii=False))
+            for asset_id, picture in pictures.items():
+                (folder / "icons" / f"{asset_id}.obic").write_bytes(picture)
             mdi_dir = icons.find_mdi_dir()
             for asset_id in icons.ids_in(message):
                 try:

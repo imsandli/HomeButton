@@ -64,7 +64,7 @@ endpoint and the firmware download need no Home Assistant login; the token is th
 `main.widgets` for the large display and `bars` for the small displays (`bar1_l`, `bar1_r`,
 `bar2_l`, …), each with `icon`, `sub` (small line) and `label` (large line).
 
-- Widgets: `label`, `clock`, `icon`, `divider`, `bar_graph`, `page_dots`. Every widget needs an
+- Widgets: `label`, `clock`, `icon`, `divider`, `bar_graph`, `page_dots`, `media_player`. Every widget needs an
   `id`; at most 48 widgets per page including the global ones.
 - Any text on a widget or a bar may be a template. The server watches the entities in it and
   sends a patch when the result changes. Elsewhere (page name, `main.bg`, `leds`, `buttons`,
@@ -73,6 +73,24 @@ endpoint and the firmware download need no Home Assistant login; the token is th
 - `bar_graph` values must be between 0 and 1, and `y_labels` is `[bottom, top]`.
 - Icons are Material Design Icons from Home Assistant's own set, rasterised by the server and
   cached on the panel: `mdi_<name>_<size>`.
+- `media_player` shows `title`, `artist`, `album` and `state` of a player, and its album cover:
+  `cover` is a template with the address of the picture (the player's `entity_picture`; empty =
+  no picture), `cover_size` its size in pixels (32–160, default 120).
+
+  ```yaml
+  - id: player
+    type: media_player
+    cover_size: 80
+    cover: "{{ state_attr('media_player.living_room', 'entity_picture') or '' if has_value('media_player.living_room') else '' }}"
+    state: "{{ states('media_player.living_room') }}"
+    title: "{{ state_attr('media_player.living_room', 'media_title') or '' }}"
+  ```
+
+  The server fetches the picture, crops and shrinks it and sends it to the panel, only while the
+  page is visible, because the panel writes every cover to flash. The panel never gets the
+  address: it contains an access token. Without a picture the panel shows a music note. A failed
+  fetch is repeated after 3, 6, 12 and 20 s while the page is open. `show_cover: false` hides the
+  cover and the note; leave `cover` out as well then, or the picture is still sent.
 - LEDs: four per bar (left front, left back, right front, right back), bar 1 is 0–3, bar 2 is
   4–7. A V1 display has no LEDs of its own. An empty template result switches the LED
   off, or back to the colour the page gives it in `leds`.
@@ -116,7 +134,8 @@ And `update.buttonplus_<name>_firmware`, see "Firmware updates over the network"
 `tools/simulate.py` renders an export with the firmware's real UI code, built for the host
 (`sim/`), and reports how much memory each page needs. Set `HA_CONFIG` to the Home Assistant
 config folder and `PANEL` to the panel's name. `tools/fake_panel.py` stands in for a panel to test the server, and
-`tools/test_server_core.py` tests the layout code without Home Assistant.
+`tools/test_server_core.py`, `test_server_panel.py` and `test_server_cover.py` test the layout,
+the sending and the covers without Home Assistant.
 
 `server/demo/demo-layout.yaml` is a larger example with five pages (home, weather, power prices,
 heating, solar) and fixed values; the screenshots in `docs/screenshots/` are made from it:
@@ -217,4 +236,5 @@ after that many bytes, to check this on a panel.
 One Button+ V1 base with a V1 display and two bars: boot from `app1`, `wss://` through a TLS
 proxy, six pages, screenshots, LEDs, switching to the vendor firmware and back, an update over
 the network, and an update download stopped on purpose after 226 KB (the panel was back on the
-server 36 s later). Not confirmed by eye yet: dimming at night, the LED effects. Not tested: V2 boards, a third bar (on a V1 not safe with full pages, see the main README), Ethernet.
+server 36 s later). Album covers with real pictures at 80×80 pixels; not on the panel: other
+sizes, a repeated fetch that succeeds (only with a simulated player). Not confirmed by eye yet: dimming at night, the LED effects. Not tested: V2 boards, a third bar (on a V1 not safe with full pages, see the main README), Ethernet.

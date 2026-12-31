@@ -4,7 +4,7 @@ from pathlib import Path
 from unittest.mock import MagicMock
 
 for name in ("aiohttp", "voluptuous", "homeassistant", "homeassistant.components", "homeassistant.components.http",
-             "homeassistant.core", "homeassistant.exceptions", "homeassistant.helpers", "homeassistant.helpers.dispatcher",
+             "homeassistant.components.media_player", "homeassistant.core", "homeassistant.exceptions", "homeassistant.helpers", "homeassistant.helpers.dispatcher",
              "homeassistant.helpers.event", "homeassistant.helpers.storage", "homeassistant.helpers.template",
              "homeassistant.util", "homeassistant.util.yaml"):
     sys.modules[name] = MagicMock()

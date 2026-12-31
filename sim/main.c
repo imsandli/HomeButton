@@ -126,10 +126,18 @@ int main(int argc, char **argv)
         ob_ui_post_page_switch(argv[4], 0, false);
         usleep(300 * 1000);
     }
-    if (getenv("SIM_OFFLINE") == NULL) ob_ui_post_link_status(true);
+    /* SIM_OFFLINE: the server goes away, and every failed reconnect reports it again (5 s apart). */
+    bool offline = getenv("SIM_OFFLINE") != NULL;
+    ob_ui_post_link_status(true);
+    if (offline) ob_ui_post_link_status(false);
     usleep(200 * 1000);
     if (getenv("SIM_WAIT_S") != NULL) {
-        usleep((useconds_t)(atof(getenv("SIM_WAIT_S")) * 1000000.0));
+        double left = atof(getenv("SIM_WAIT_S"));
+        for (; offline && left > 5.0; left -= 5.0) {
+            usleep(5 * 1000 * 1000);
+            ob_ui_post_link_status(false);
+        }
+        usleep((useconds_t)(left * 1000000.0));
     }
 
     const char *press = getenv("SIM_PRESS");

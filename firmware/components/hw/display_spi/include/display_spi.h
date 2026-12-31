@@ -128,6 +128,9 @@ void display_spi_set_led_scale(float scale);
 /** @brief Forget the levels the server set (it has been unreachable): the panel's own rule applies. */
 void display_spi_clear_server_levels(void);
 
+/** @brief Same for single levels (null in ui.brightness: the layout no longer sets them). */
+void display_spi_clear_levels(bool main, bool bars, bool leds);
+
 /**
  * @brief Notify a key press: brightens when dimmed. Returns true when that press only woke the
  *        panel and is to be swallowed (wake_consumes_press).

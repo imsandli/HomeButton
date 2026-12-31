@@ -144,7 +144,10 @@ esp_err_t ob_storage_save_config_json(const char *json, size_t len)
     }
     size_t written = fwrite(json, 1, len, f);
     int write_errno = errno;
-    fclose(f);
+    if (fclose(f) != 0 && written == len) { /* the last block is written here */
+        write_errno = errno;
+        written = 0;
+    }
     if (written != len) {
         ESP_LOGE(TAG, "ob_storage_save_config_json: fwrite(%s) wrote %zu/%zu bytes: errno=%d (%s)",
                  tmp_path, written, len, write_errno, strerror(write_errno));

@@ -964,15 +964,20 @@ void display_spi_set_led_scale(float scale)
     level_update();
 }
 
-void display_spi_clear_server_levels(void)
+void display_spi_clear_levels(bool main, bool bars, bool leds)
 {
-    if (!s_ha_main_override && !s_ha_bars_override && !s_srv_leds) {
+    if (!(main && s_ha_main_override) && !(bars && s_ha_bars_override) && !(leds && s_srv_leds)) {
         return;
     }
-    s_ha_main_override = false;
-    s_ha_bars_override = false;
-    s_srv_leds = false;
+    if (main) s_ha_main_override = false;
+    if (bars) s_ha_bars_override = false;
+    if (leds) s_srv_leds = false;
     level_update();
+}
+
+void display_spi_clear_server_levels(void)
+{
+    display_spi_clear_levels(true, true, true);
 }
 
 void display_spi_get_main_light(bool *out_on, uint8_t *out_pct)
@@ -992,7 +997,9 @@ bool display_spi_notify_activity(void)
     bool was_dimmed = s_dimmed;
     s_last_activity_ms = esp_timer_get_time() / 1000;
     level_update();
-    return was_dimmed && s_bl_cfg.wake_consumes_press;
+    /* Only a press that did wake the panel is used up. Without idle_timeout_s a level set by the
+     * server stays as it is, and every press would be swallowed for as long as it applies. */
+    return was_dimmed && !s_dimmed && s_bl_cfg.wake_consumes_press;
 }
 
 bool display_spi_is_dimmed(void)

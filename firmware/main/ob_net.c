@@ -605,6 +605,8 @@ static void handle_ws_text_frame(const char *text, size_t len)
             if (save_err != ESP_OK) {
                 ESP_LOGE(TAG, "Failed saving ui.config to storage (%s); it is active until the next restart",
                          esp_err_to_name(save_err));
+            } else {
+                ob_config_prune_pages(); /* only now: until here the stored layout needs its old pages */
             }
             ob_ui_post_reload_config();
         }
@@ -680,7 +682,7 @@ static void handle_ws_text_frame(const char *text, size_t len)
 
     /* ui.brightness: {"payload": {"main": 12, "bars": 10, "leds": 0.3}}: backlights in percent,
      * LEDs as a factor 0…1. The server sends it when its layout asks for it (dimming at night);
-     * until then the values of global.brightness apply. */
+     * until then, and for a level sent as null, the values of global.brightness apply. */
     if (strcmp(msg_type, "ui.brightness") == 0 && cJSON_IsObject(payload)) {
         const cJSON *v = cJSON_GetObjectItemCaseSensitive(payload, "main");
         if (cJSON_IsNumber(v)) {
@@ -694,6 +696,9 @@ static void handle_ws_text_frame(const char *text, size_t len)
         if (cJSON_IsNumber(v)) {
             display_spi_set_led_scale((float)v->valuedouble);
         }
+        display_spi_clear_levels(cJSON_IsNull(cJSON_GetObjectItemCaseSensitive(payload, "main")),
+                                 cJSON_IsNull(cJSON_GetObjectItemCaseSensitive(payload, "bars")),
+                                 cJSON_IsNull(cJSON_GetObjectItemCaseSensitive(payload, "leds")));
         cJSON_Delete(root);
         return;
     }

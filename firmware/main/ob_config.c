@@ -275,13 +275,17 @@ esp_err_t ob_config_set_json(const char *json_str, size_t len)
     s_loaded_page = -1;
     s_page_dirty = false;
     xSemaphoreGive(s_cfg_mutex);
-    if (split) {
-        prune_page_files(next_rev);
-    }
 
     ESP_LOGI(TAG, "Activated ui.config (config_rev=%d, pages=%d)",
              next_rev, ob_config_get_page_count());
     return ESP_OK;
+}
+
+void ob_config_prune_pages(void)
+{
+    if (s_split) {
+        prune_page_files(s_config_rev);
+    }
 }
 
 int ob_config_get_rev(void)
@@ -537,14 +541,15 @@ bool ob_config_parse_hex_color(const char *hex, lv_color_t *out_lv, ob_rgb_t *ou
     return true;
 }
 
-void ob_config_resolve_leds(int page_idx, ob_rgb_t out_leds[OB_WS2812_LED_COUNT])
+uint32_t ob_config_resolve_leds(int page_idx, ob_rgb_t out_leds[OB_WS2812_LED_COUNT])
 {
+    uint32_t from_layout = 0;
     for (uint8_t i = 0; i < OB_WS2812_LED_COUNT; i++) {
         out_leds[i] = (ob_rgb_t){0, 0, 0};
         ws2812_get_led(i, &out_leds[i]);
     }
     if (!ob_config_lock()) {
-        return;
+        return 0;
     }
 
     const cJSON *global = ob_config_get_global_locked();
@@ -560,10 +565,13 @@ void ob_config_resolve_leds(int page_idx, ob_rgb_t out_leds[OB_WS2812_LED_COUNT]
             item = cJSON_GetObjectItemCaseSensitive(g_leds, key);
         }
         if (cJSON_IsString(item) && item->valuestring != NULL) {
-            ob_config_parse_hex_color(item->valuestring, NULL, &out_leds[i]);
+            if (ob_config_parse_hex_color(item->valuestring, NULL, &out_leds[i])) {
+                from_layout |= (1UL << i);
+            }
         }
     }
     ob_config_unlock();
+    return from_layout;
 }
 
 void ob_config_get_brightness(ob_brightness_cfg_t *out_cfg)

@@ -480,7 +480,9 @@ void app_main(void)
     char *saved_cfg = NULL;
     size_t saved_cfg_len = 0;
     if (ob_storage_load_config_json(&saved_cfg, &saved_cfg_len) == ESP_OK) {
-        ESP_ERROR_CHECK_WITHOUT_ABORT(ob_config_set_json(saved_cfg, saved_cfg_len));
+        if (ESP_ERROR_CHECK_WITHOUT_ABORT(ob_config_set_json(saved_cfg, saved_cfg_len)) == ESP_OK) {
+            ob_config_prune_pages(); /* left over from an update that was cut off */
+        }
         free(saved_cfg);
     }
 

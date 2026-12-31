@@ -148,6 +148,7 @@ static volatile int s_active_page_idx = 0;
 static ob_rgb_t s_server_led[OB_WS2812_LED_COUNT];   /* set by the server with ui.leds */
 static bool s_server_led_on[OB_WS2812_LED_COUNT];
 static ob_led_fx_t s_server_led_fx[OB_WS2812_LED_COUNT];
+static ob_rgb_t s_page_led[OB_WS2812_LED_COUNT];     /* from the layout for the visible page, black if none */
 static bool s_link_connected = false;
 /* Without the server a key does nothing in the house (only paging works). After this long
  * without a link the key displays say so, instead of inviting a press on a dead "unlock". */
@@ -1994,11 +1995,12 @@ static void render_full_ui_on_core1(void)
     display_spi_set_brightness_cfg(&bl_cfg);
 
     ob_rgb_t leds[OB_WS2812_LED_COUNT];
-    ob_config_resolve_leds(s_active_page_idx, leds);
+    uint32_t from_layout = ob_config_resolve_leds(s_active_page_idx, leds);
     /* LEDs the server set with ui.leds survive the page change; without this they went dark
      * here, and whether the server's next value arrived before or after was a race. */
     ob_led_fx_t fx[OB_WS2812_LED_COUNT] = {0};
     for (int i = 0; i < OB_WS2812_LED_COUNT; i++) {
+        s_page_led[i] = (from_layout & (1UL << i)) ? leds[i] : (ob_rgb_t){0, 0, 0};
         if (s_server_led_on[i]) {
             leds[i] = s_server_led[i];
             fx[i] = s_server_led_fx[i];
@@ -2716,8 +2718,13 @@ static void ui_core1_task(void *arg)
                 }
                 break;
             case UI_MSG_LINK_STATUS:
+                /* Every failed reconnect reports "down" again: the time counts from the first one. */
+                if (msg.data.link_connected) {
+                    s_link_down_since_ms = 0;
+                } else if (s_link_connected) {
+                    s_link_down_since_ms = esp_timer_get_time() / 1000;
+                }
                 s_link_connected = msg.data.link_connected;
-                s_link_down_since_ms = s_link_connected ? 0 : (esp_timer_get_time() / 1000);
                 if (s_link_connected && s_offline_shown) {
                     show_offline_on_core1(false);
                 }
@@ -3057,7 +3064,7 @@ void ob_ui_set_server_led(uint8_t idx, ob_rgb_t rgb, ob_led_fx_t fx)
     s_server_led[idx] = rgb;
     s_server_led_on[idx] = (rgb.r != 0 || rgb.g != 0 || rgb.b != 0); /* black hands the LED back to the page */
     s_server_led_fx[idx] = s_server_led_on[idx] ? fx : OB_LED_FX_NONE;
-    ws2812_set_led_fx(idx, rgb, s_server_led_fx[idx]);
+    ws2812_set_led_fx(idx, s_server_led_on[idx] ? rgb : s_page_led[idx], s_server_led_fx[idx]);
 }
 
 esp_err_t ob_ui_post_key_press(uint8_t bar, ob_btn_side_t side)

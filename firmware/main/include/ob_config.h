@@ -26,6 +26,12 @@ esp_err_t ob_config_init(void);
 esp_err_t ob_config_set_json(const char *json_str, size_t len);
 
 /**
+ * @brief Split layout: delete the page files of every other revision. Call it only once the active
+ *        layout is stored in config.json; until then the stored one still needs its pages.
+ */
+void ob_config_prune_pages(void);
+
+/**
  * @brief Return active config_rev (0 if no config loaded yet).
  */
 int ob_config_get_rev(void);
@@ -94,9 +100,10 @@ const cJSON *ob_config_resolve_button_locked(
 bool ob_config_has_double_binding(int page_idx, uint8_t slot_idx, ob_btn_side_t side);
 
 /**
- * @brief Resolve merged 13-LED array: page.leds[n] ?? global.leds[n].
+ * @brief Resolve merged 13-LED array: page.leds[n] ?? global.leds[n]. An LED the layout does not
+ *        set keeps its present colour. Returns a bit mask of the LEDs the layout does set.
  */
-void ob_config_resolve_leds(int page_idx, ob_rgb_t out_leds[OB_WS2812_LED_COUNT]);
+uint32_t ob_config_resolve_leds(int page_idx, ob_rgb_t out_leds[OB_WS2812_LED_COUNT]);
 
 /**
  * @brief Extract brightness/idle policy from global.brightness.

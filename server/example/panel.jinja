@@ -1,0 +1,273 @@
+{#- Settings and calculations of the example panel. Goes to <config>/custom_templates/panel.jinja.
+
+    Everything that depends on your house is in the first part; the package and the layout read it
+    from here. After an edit: action homeassistant.reload_custom_templates, then
+    buttonplus_panel.reload. -#}
+
+{#- ===== 1. Your house: put your own entities here ================================================ -#}
+
+{%- set INSIDE = 'sensor.indoor_temperature' -%}
+{%- set OUTSIDE = 'sensor.outdoor_temperature' -%}
+{%- set WEATHER = 'weather.home' -%}             {#- needs hourly and daily forecasts, e.g. Met.no -#}
+{%- set CALENDAR = 'calendar.family' -%}         {#- the next two entries are on the home page -#}
+
+{%- set GARAGE = 'cover.garage' -%}
+{%- set LOCK = 'lock.front_door' -%}
+{%- set ALARM = 'alarm_control_panel.home' -%}
+{#- Lamps, players and doors to check when leaving: name on the panel, entity -#}
+{%- set LIGHTS = [('Kitchen', 'light.kitchen'), ('Hall', 'light.hall'), ('Office', 'light.office'), ('Bedroom', 'light.bedroom')] -%}
+{%- set PLAYERS = [('Living room', 'media_player.living_room')] -%}
+{%- set DOORS = [('Side door', 'binary_sensor.side_door'), ('Bathroom window', 'binary_sensor.bathroom_window')] -%}
+{%- set APPLIANCES = [('Washing machine', 'binary_sensor.washing_machine_running')] -%}
+
+{%- set PLAYER = 'media_player.living_room' -%}  {#- the music page -#}
+
+{%- set POWER = 'sensor.house_power' -%}         {#- W, the whole house -#}
+{%- set ENERGY = 'sensor.house_energy' -%}       {#- kWh, a meter with long-term statistics -#}
+{%- set DEVICES = [('Heat pump', 'sensor.heat_pump_power'), ('Oven', 'sensor.oven_power'),
+                   ('Washing machine', 'sensor.washing_machine_power'), ('Computer', 'sensor.computer_power'),
+                   ('Fridge', 'sensor.fridge_power'), ('TV', 'sensor.tv_power')] -%}
+
+{#- Waste collection: a calendar whose entries contain the text in `match`. The four keys of the
+    page are these four types, in this order; `color` marks them in the five-week view. -#}
+{%- set BIN_CALENDAR = 'calendar.waste' -%}
+{%- set BINS = {
+  'residual':  {'name': 'Residual', 'match': 'Residual', 'color': '#FFFFFF'},
+  'cardboard': {'name': 'Cardboard', 'match': 'Cardboard', 'color': '#B5763A'},
+  'green':     {'name': 'Green', 'match': 'Green', 'color': '#8BC34A'},
+  'paper':     {'name': 'Paper', 'match': 'Paper', 'color': '#64B5F6'}} -%}
+
+{#- ===== 2. Words and colours ===================================================================== -#}
+
+{%- set DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] -%}
+{%- set MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] -%}
+{%- set COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'] -%}
+{%- set OK = '#4CAF50' -%}{%- set ATTENTION = '#FF6D00' -%}{%- set PROBLEM = '#F44336' -%}{%- set OFF = '#7A7A7A' -%}
+{%- set GOLD = '#FFC800' -%}{%- set SKY = '#64B5F6' -%}{%- set VIOLET = '#B39DDB' -%}
+
+{#- ===== 3. Read by the layout ==================================================================== -#}
+
+{#- A number with a fixed count of decimals, or a dash while there is no value -#}
+{%- macro number(entity, decimals=1) -%}
+{%- set v = states(entity) | float(none) -%}
+{{- '–' if v is none else ('%.' ~ decimals ~ 'f') | format(v) -}}
+{%- endmacro -%}
+
+{%- macro watts(w) -%}
+{%- set w = w | float(none) -%}
+{{- '–' if w is none else ('%.2f kW' | format(w / 1000) if w >= 999.5 else '%.0f W' | format(w)) -}}
+{%- endmacro -%}
+
+{#- One field of the view the weather page shows; lists come out as JSON -#}
+{%- macro weather_view(key) -%}
+{%- set views = state_attr('sensor.panel_weather', 'views') or {} -%}
+{%- set value = (views.get(states('input_select.panel_view')) or views.get('default') or {}).get(key, '') -%}
+{{- value if value is string else value | to_json -}}
+{%- endmacro -%}
+
+{#- Background of a key whose view is shown -#}
+{%- macro key_bg(view, color) -%}{{ color if is_state('input_select.panel_view', view) else '#000000' }}{%- endmacro -%}
+
+{%- macro bin_field(kind, key) -%}
+{{- ((state_attr('sensor.panel_calendar', 'bins') or {}).get(kind) or {}).get(key, '') -}}
+{%- endmacro -%}
+
+{#- Row of the waste page: all four types, or the next five dates of the chosen one -#}
+{%- macro bin_row(index, key) -%}
+{%- set bins = state_attr('sensor.panel_calendar', 'bins') or {} -%}
+{%- set view = states('input_select.panel_view') -%}
+{%- if view == 'weeks' or not bins -%}
+{%- elif view in bins -%}
+  {{- (bins[view].dates[index:index + 1] | first | default({})).get(key, '') -}}
+{%- else -%}
+  {%- set kind = (bins.keys() | list)[index:index + 1] | first | default('') -%}
+  {%- if kind -%}
+    {{- {'left': bins[kind].name, 'right': bins[kind].dates[0].left ~ ' · ' ~ bins[kind].dates[0].right if bins[kind].dates else '–',
+         'color': ATTENTION if bins[kind].due else '#FFFFFF'}.get(key, '') -}}
+  {%- endif -%}
+{%- endif -%}
+{%- endmacro -%}
+
+{#- Colour of a key's front LED: red while something is wrong, pulsing after ten minutes -#}
+{%- macro alert_led(entity, good) -%}
+{%- set s = states[entity] -%}
+{%- if s and s.state not in [good, 'unknown', 'unavailable'] -%}
+{{- PROBLEM ~ (' pulse' if (now() - s.last_changed).total_seconds() > 600 else '') -}}
+{%- endif -%}
+{%- endmacro -%}
+
+{#- ===== 4. Calculations of the template sensors (package.yaml); all return JSON ==================== -#}
+
+{%- macro _in_days(n) -%}{{ 'today' if n == 0 else ('tomorrow' if n == 1 else 'in ' ~ n ~ ' days') }}{%- endmacro -%}
+{%- macro _day(d) -%}{{ DAYS[d.weekday()] ~ ' ' ~ d.day ~ ' ' ~ MONTHS[d.month - 1] }}{%- endmacro -%}
+
+{#- Weather: every view has the same fields, so the layout only has to pick one:
+    title, right, bars (12 × {v: 0…1, c}), y ([bottom, top]) and h0 … h3 (texts below the bars) -#}
+{%- macro _view(title, right, values, low, high, unit, colors, texts) -%}
+{%- set ns = namespace(bars=[]) -%}
+{%- for v in values -%}
+  {%- set c = namespace(c=colors[0][1]) -%}
+  {%- for limit, color in colors -%}{%- if v >= limit -%}{%- set c.c = color -%}{%- endif -%}{%- endfor -%}
+  {%- set ns.bars = ns.bars + [{'v': ([[(v - low) / (high - low), 0] | max, 1] | min) | round(3), 'c': c.c}] -%}
+{%- endfor -%}
+{{- {'title': title, 'right': right, 'bars': ns.bars, 'y': ['%.0f' | format(low), '%.0f' | format(high) ~ unit],
+     'h0': texts[0] | default(''), 'h1': texts[3] | default(''), 'h2': texts[6] | default(''), 'h3': texts[9] | default('')} | to_json -}}
+{%- endmacro -%}
+
+{%- macro panel_weather(hourly, daily) -%}
+{%- set ICONS = {'sunny': 'sunny', 'clear-night': 'night', 'partlycloudy': 'partly_cloudy', 'cloudy': 'cloudy', 'fog': 'fog',
+    'rainy': 'rainy', 'pouring': 'pouring', 'snowy': 'snowy', 'snowy-rainy': 'snowy_rainy', 'hail': 'hail', 'lightning': 'lightning',
+    'lightning-rainy': 'lightning_rainy', 'windy': 'windy', 'windy-variant': 'windy_variant'} -%}
+{%- set ns = namespace(h=[], days=[], rain=[], wind=[], temp=[], hours=[]) -%}
+{%- for f in hourly or [] if as_timestamp(f.datetime, 0) + 3600 > as_timestamp(now()) and ns.h | count < 12 -%}
+  {%- set hour = as_timestamp(f.datetime) | timestamp_custom('%H') | int ~ 'h ' -%}
+  {%- set ns.h = ns.h + [{'mm': f.precipitation | default(0, true) | float(0), 'wind': f.wind_speed | default(0, true) | float(0),
+                          't': f.temperature | float(0), 'uv': f.uv_index | default(0, true) | float(0)}] -%}
+  {%- set ns.temp = ns.temp + [hour ~ '%.0f°' | format(f.temperature | float(0))] -%}
+  {%- set ns.hours = ns.hours + [hour] -%}
+  {%- set ns.wind = ns.wind + [hour ~ (COMPASS[((f.wind_bearing + 22.5) // 45) | int % 8] if f.wind_bearing | default(none) is number else '')] -%}
+{%- endfor -%}
+{%- for f in daily or [] -%}
+  {%- set day = (f.datetime | as_datetime | as_local).date() -%}
+  {%- if day > now().date() and ns.days | count < 4 -%}
+    {%- set ns.days = ns.days + [{'day': DAYS[day.weekday()], 'icon': 'mdi_weather_' ~ ICONS.get(f.condition, 'cloudy') ~ '_32',
+        'temp': '%.0f° / %.0f°' | format(f.templow | default(f.temperature, true) | float(0), f.temperature | float(0)),
+        'text': f.condition | replace('partlycloudy', 'partly cloudy') | replace('-', ' '), 'mm': f.precipitation | default(0, true) | float(0)}] -%}
+  {%- endif -%}
+{%- endfor -%}
+{%- set mm = ns.h | map(attribute='mm') | list or [0] -%}
+{%- set wind = ns.h | map(attribute='wind') | list or [0] -%}
+{%- set uv = ns.h | map(attribute='uv') | list or [0] -%}
+{%- set t = ns.h | map(attribute='t') | list or [0] -%}
+{%- set low = (t | min) | round(0, 'floor') - 1 -%}
+{%- set total = 'dry' if mm | sum < 0.1 else '%.1f mm' | format(mm | sum) -%}
+{%- set next = ns.days | first | default(none) -%}
+{{- {
+  'rain': total, 'wind': '%.0f km/h' | format(wind[0]), 'uv': '%.0f' | format(uv[0]),
+  'icon': 'mdi_weather_' ~ ICONS.get(states(WEATHER), 'cloudy') ~ '_48',
+  'tomorrow': {'title': 'Tomorrow: ' ~ next.text, 'text': ('dry' if next.mm < 0.1 else '%.0f mm' | format(next.mm)) ~ ', ' ~ next.temp} if next else {},
+  'days': ns.days,
+  'views': {
+    'default': _view('Rain in the next 12 hours', total, mm, 0, [1, mm | max] | max, '', [(0, SKY), (2, '#2E6FD9')], ns.temp) | from_json,
+    'wind': _view('Wind in the next 12 hours', 'up to %.0f km/h' | format(wind | max), wind, 0, [20, wind | max] | max, '', [(0, SKY), (40, ATTENTION), (60, PROBLEM)], ns.wind) | from_json,
+    'uv': _view('UV index in the next 12 hours', 'up to %.0f' | format(uv | max), uv, 0, [3, uv | max] | max, '', [(0, OK), (3, GOLD), (6, ATTENTION), (8, PROBLEM)], ns.hours) | from_json,
+    'temperature': _view('Temperature, next 12 hours', '%.0f to %.0f°' | format(t | min, t | max), t, low, [low + 5, t | max] | max, '°', [(-50, SKY), (10, OK), (20, GOLD), (28, ATTENTION)], ns.temp) | from_json}
+} | to_json -}}
+{%- endmacro -%}
+
+{#- The next `count` appointments: {when, text} -#}
+{%- macro panel_appointments(events, count=2) -%}
+{%- set ns = namespace(l=[]) -%}
+{%- for e in (events or []) | sort(attribute='start') if ns.l | count < count -%}
+  {%- set start = e.start | as_datetime -%}
+  {%- set all_day = e.start | length == 10 -%}
+  {%- set day = start.date() if all_day else (start | as_local).date() -%}
+  {%- set n = [(day - now().date()).days, 0] | max -%}
+  {%- set ns.l = ns.l + [{'when': (_in_days(n) | capitalize) if n < 2 else _day(day),
+                          'text': (e.summary | truncate(24, true, '')) ~ ('' if all_day else ' ' ~ (start | as_local).strftime('%H:%M'))}] -%}
+{%- endfor -%}
+{{- ns.l | to_json -}}
+{%- endmacro -%}
+
+{#- Waste collections per type: {name, due, date, dates: up to 5 × {left, right}}. `done` is the day
+    whose bins are already outside (long press on a key). -#}
+{%- macro panel_bins(events, done) -%}
+{%- set out = namespace(d={}) -%}
+{%- set today = now().date() -%}
+{%- for kind, bin in BINS.items() -%}
+  {%- set ns = namespace(dates=[], all=[]) -%}
+  {%- for e in (events or []) | sort(attribute='start') if bin.match in e.summary and e.start[:10] >= today.isoformat() -%}
+    {%- set ns.all = ns.all + [e.start[:10]] -%}
+    {%- if ns.dates | count < 5 -%}
+      {%- set d = (e.start[:10] | as_datetime).date() -%}
+      {%- set ns.dates = ns.dates + [{'left': _day(d), 'right': _in_days((d - today).days)}] -%}
+    {%- endif -%}
+  {%- endfor -%}
+  {%- set first = ns.all | first | default('') -%}
+  {%- set out.d = dict(out.d, **{kind: {'name': bin.name, 'dates': ns.dates, 'all': ns.all, 'date': first,
+        'short': ns.dates[0].left.split(' ', 1)[1] if ns.dates else '–',
+        'due': first != '' and first != done and first <= (today + timedelta(days=1)).isoformat()}}) -%}
+{%- endfor -%}
+{{- out.d | to_json -}}
+{%- endmacro -%}
+
+{#- Five weeks with all collections, as drawing commands for a canvas. Every command is an object
+    in the panel's small drawing memory: hence one multi-line text per weekday, not 35 numbers. -#}
+{%- macro panel_weeks(bins) -%}
+{%- set LINE = 19 -%}{%- set W = 45 -%}{%- set X = 6 -%}{%- set Y = 22 -%}
+{%- set today = now().date() -%}
+{%- set monday = today - timedelta(days=today.weekday()) -%}
+{%- set ns = namespace(ops=[]) -%}
+{%- for s in range(7) -%}
+  {%- set col = namespace(rows=[]) -%}
+  {%- for w in range(5) -%}
+    {%- set d = monday + timedelta(days=7 * w + s) -%}
+    {%- set col.rows = col.rows + ['' if d < today else (d.day ~ (' ' ~ MONTHS[d.month - 1] if d.day == 1 else ''))] -%}
+  {%- endfor -%}
+  {%- set ns.ops = ns.ops + [{'op': 'text', 'x': X + W * s, 'y': 2, 'size': 14, 'c': GOLD, 'text': DAYS[s]},
+                             {'op': 'text', 'x': X + W * s, 'y': Y, 'size': 16, 'text': col.rows | join('\n\n')}] -%}
+{%- endfor -%}
+{%- set ns.ops = ns.ops + [{'op': 'rect', 'x': X - 4 + W * today.weekday(), 'y': Y - 1, 'w': W - 2, 'h': 2 * LINE, 'c': GOLD}] -%}
+{%- for i in range(35) -%}
+  {%- set d = (monday + timedelta(days=i)).isoformat() -%}
+  {%- set on_day = namespace(n=0) -%}
+  {%- for kind, bin in BINS.items() if d in (bins.get(kind) or {}).get('all', []) -%}
+    {%- set ns.ops = ns.ops + [{'op': 'fill_rect', 'x': X + W * (i % 7) + 10 * on_day.n, 'y': Y + LINE * (2 * (i // 7) + 1) + 2, 'w': 8, 'h': 10, 'c': bin.color}] -%}
+    {%- set on_day.n = on_day.n + 1 -%}
+  {%- endfor -%}
+{%- endfor -%}
+{{- ns.ops | to_json -}}
+{%- endmacro -%}
+
+{#- What uses power now, largest first: up to 6 × {name, text, share} -#}
+{%- macro panel_consumers() -%}
+{%- set ns = namespace(l=[], rows=[]) -%}
+{%- for name, entity in DEVICES if states(entity) | float(0) >= 1 -%}
+  {%- set ns.l = ns.l + [{'name': name, 'w': states(entity) | float}] -%}
+{%- endfor -%}
+{%- set known = ns.l | map(attribute='w') | sum -%}
+{%- set total = [states(POWER) | float(0), known, 1] | max -%}
+{%- set ns.l = ns.l | sort(attribute='w', reverse=true) -%}
+{%- for d in ns.l[:5] + [{'name': 'Everything else', 'w': total - ns.l[:5] | map(attribute='w') | sum}] -%}
+  {%- set ns.rows = ns.rows + [{'name': d.name, 'text': watts(d.w), 'share': (d.w / total) | round(3)}] -%}
+{%- endfor -%}
+{{- ns.rows | to_json -}}
+{%- endmacro -%}
+
+{#- Energy per hour over the last 24 hours, from the answer of recorder.get_statistics -#}
+{%- macro panel_usage(answer) -%}
+{%- set rows = ((answer or {}).get('statistics', {}).get(ENERGY, []) | selectattr('change', 'number') | list)[-24:] -%}
+{%- if not rows -%}
+{{- {'total': '–', 'bars': [], 'y': ['', ''], 'x': ['', ''], 'peak': '–', 'peak_hour': 'Peak'} | to_json -}}
+{%- else -%}
+{%- set top = rows | sort(attribute='change') | last -%}
+{%- set high = [top.change, 0.1] | max -%}
+{%- set ns = namespace(bars=[]) -%}
+{%- for r in rows -%}
+  {%- set ns.bars = ns.bars + [{'v': ([r.change, 0] | max / high) | round(3), 'c': ATTENTION if r.change == top.change else VIOLET}] -%}
+{%- endfor -%}
+{{- {'total': '%.1f' | format(rows | map(attribute='change') | sum), 'bars': ns.bars, 'y': ['0', '%.1f' | format(high)],
+     'x': [as_timestamp(rows[0].start) | timestamp_custom('%H:%M'), 'to ' ~ (as_timestamp(rows[-1].start) + 3600) | timestamp_custom('%H:%M')],
+     'peak': '%.1f kWh' | format(top.change), 'peak_hour': as_timestamp(top.start) | timestamp_custom('%H:%M')} | to_json -}}
+{%- endif -%}
+{%- endmacro -%}
+
+{#- What is still on or open: {open, title, color, lights, music, rows: {lights, music, doors, appliances, alarm}} -#}
+{%- macro _names(list) -%}{{ list[:2] | join(', ') ~ (' +' ~ (list | count - 2) if list | count > 2 else '') }}{%- endmacro -%}
+{%- macro panel_leaving() -%}
+{%- set ns = namespace(lights=[], music=[], doors=[], run=[]) -%}
+{%- for name, e in LIGHTS if is_state(e, 'on') -%}{%- set ns.lights = ns.lights + [name] -%}{%- endfor -%}
+{%- for name, e in PLAYERS if is_state(e, 'playing') -%}{%- set ns.music = ns.music + [name] -%}{%- endfor -%}
+{%- for name, e in DOORS if is_state(e, 'on') -%}{%- set ns.doors = ns.doors + [name] -%}{%- endfor -%}
+{%- if states(GARAGE) in ['open', 'opening', 'closing'] -%}{%- set ns.doors = ['Garage'] + ns.doors -%}{%- endif -%}
+{%- for name, e in APPLIANCES if is_state(e, 'on') -%}{%- set ns.run = ns.run + [name] -%}{%- endfor -%}
+{%- set open = ns.lights | count + ns.music | count + ns.doors | count -%}
+{{- {'open': open, 'title': 'All set' if open == 0 else (open ~ (' thing' if open == 1 else ' things') ~ ' open'),
+     'color': OK if open == 0 else ATTENTION, 'lights': ns.lights | count, 'music': ns.music | count,
+     'rows': {
+       'lights': {'text': _names(ns.lights) if ns.lights else 'all off', 'color': ATTENTION if ns.lights else OK},
+       'music': {'text': _names(ns.music) if ns.music else 'off', 'color': ATTENTION if ns.music else OK},
+       'doors': {'text': _names(ns.doors) if ns.doors else 'all closed', 'color': ATTENTION if ns.doors else OK},
+       'appliances': {'text': _names(ns.run) if ns.run else 'none running', 'color': SKY if ns.run else OK},
+       'alarm': {'text': states(ALARM) | replace('_', ' '), 'color': '#FFFFFF'}}} | to_json -}}
+{%- endmacro -%}

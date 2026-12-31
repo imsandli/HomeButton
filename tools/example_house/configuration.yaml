@@ -1,0 +1,14 @@
+# Throwaway Home Assistant for tools/render_example.py: the example panel in an invented house.
+homeassistant:
+  name: Example house
+  time_zone: UTC
+  unit_system: metric
+  packages: !include_dir_named packages
+http:
+recorder:
+logger: {default: warning}
+buttonplus_panel:
+  firmware_repo: ""
+  panels:
+    - {name: hall, mac: aabbccddeeff, layout: buttonplus/panel.yaml}
+demo_house:

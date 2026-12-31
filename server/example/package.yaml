@@ -1,0 +1,263 @@
+# Example panel: helpers, template sensors and automations. Goes to <config>/packages/panel.yaml.
+#
+# The entities of your house are in custom_templates/panel.jinja, not here. The panel is called
+# "hall" in this file (sensor.buttonplus_hall, event data `panel: hall`): replace that name if
+# yours is another.
+
+input_select:
+  # What the pages show. One helper is enough, because only one page is visible at a time.
+  panel_view:
+    name: Panel view
+    icon: mdi:gesture-tap-button
+    initial: default
+    options: [default, wind, uv, temperature, usage, residual, cardboard, green, paper, weeks]
+
+input_text:
+  # The day (YYYY-MM-DD) whose bins are already outside
+  panel_bins_done:
+    name: Panel bins put out
+    max: 10
+
+template:
+  # Forecasts only come as an answer to an action, so these sensors are trigger-based.
+  - triggers: &regular
+      - trigger: homeassistant
+        event: start
+      - trigger: event
+        event_type: event_template_reloaded
+      - trigger: time_pattern
+        minutes: "/15"
+    actions:
+      - action: weather.get_forecasts
+        target: {entity_id: "{% from 'panel.jinja' import WEATHER %}{{ WEATHER }}"}
+        data: {type: hourly}
+        response_variable: hourly
+        continue_on_error: true
+      - action: weather.get_forecasts
+        target: {entity_id: "{% from 'panel.jinja' import WEATHER %}{{ WEATHER }}"}
+        data: {type: daily}
+        response_variable: daily
+        continue_on_error: true
+      - variables:
+          w: >-
+            {% from 'panel.jinja' import WEATHER, panel_weather %}
+            {{ panel_weather((hourly | default({})).get(WEATHER, {}).get('forecast', []),
+                             (daily | default({})).get(WEATHER, {}).get('forecast', [])) | from_json }}
+    sensor:
+      - name: Panel weather
+        unique_id: panel_weather
+        default_entity_id: sensor.panel_weather
+        state: "{{ w.rain }}"
+        attributes:
+          wind: "{{ w.wind }}"
+          uv: "{{ w.uv }}"
+          icon_id: "{{ w.icon }}"
+          tomorrow: "{{ w.tomorrow }}"
+          days: "{{ w.days }}"
+          views: "{{ w.views }}"
+
+  - triggers:
+      - trigger: homeassistant
+        event: start
+      - trigger: event
+        event_type: event_template_reloaded
+      - trigger: time_pattern
+        minutes: "/15"
+      - trigger: state
+        entity_id: input_text.panel_bins_done
+    actions:
+      - action: calendar.get_events
+        target: {entity_id: "{% from 'panel.jinja' import CALENDAR %}{{ CALENDAR }}"}
+        data: {duration: {days: 14}}
+        response_variable: family
+        continue_on_error: true
+      - action: calendar.get_events
+        target: {entity_id: "{% from 'panel.jinja' import BIN_CALENDAR %}{{ BIN_CALENDAR }}"}
+        data:
+          start_date_time: "{{ today_at() }}"
+          duration: {days: 100}
+        response_variable: waste
+        continue_on_error: true
+      - variables:
+          appointments: >-
+            {% from 'panel.jinja' import CALENDAR, panel_appointments %}
+            {{ panel_appointments((family | default({})).get(CALENDAR, {}).get('events', [])) | from_json }}
+          bins: >-
+            {% from 'panel.jinja' import BIN_CALENDAR, panel_bins %}
+            {{ panel_bins((waste | default({})).get(BIN_CALENDAR, {}).get('events', []), states('input_text.panel_bins_done')) | from_json }}
+    sensor:
+      - name: Panel calendar
+        unique_id: panel_calendar
+        default_entity_id: sensor.panel_calendar
+        state: "{{ bins.values() | selectattr('due') | map(attribute='name') | join(', ') or 'nothing due' }}"
+        attributes:
+          appointments: "{{ appointments }}"
+          bins: "{{ bins }}"
+          weeks: "{% from 'panel.jinja' import panel_weeks %}{{ panel_weeks(bins) | from_json }}"
+
+  - triggers: *regular
+    actions:
+      - action: recorder.get_statistics
+        data:
+          statistic_ids: "{% from 'panel.jinja' import ENERGY %}{{ ENERGY }}"
+          start_time: "{{ (now() - timedelta(hours=24)).replace(minute=0, second=0, microsecond=0) }}"
+          period: hour
+          types: change
+        response_variable: answer
+        continue_on_error: true
+      - variables:
+          u: "{% from 'panel.jinja' import panel_usage %}{{ panel_usage(answer | default({})) | from_json }}"
+    sensor:
+      - name: Panel energy use
+        unique_id: panel_usage
+        default_entity_id: sensor.panel_usage
+        state: "{{ u.total }}"
+        attributes:
+          bars: "{{ u.bars }}"
+          y: "{{ u.y }}"
+          x: "{{ u.x }}"
+          peak: "{{ u.peak }}"
+          peak_hour: "{{ u.peak_hour }}"
+
+  # Many sensors change every second: calculated only while the power page is open.
+  - triggers:
+      - trigger: time_pattern
+        seconds: "/10"
+      - trigger: state
+        entity_id: sensor.buttonplus_hall
+        attribute: page
+    conditions:
+      - condition: state
+        entity_id: sensor.buttonplus_hall
+        attribute: page
+        state: power
+    sensor:
+      - name: Panel consumers
+        unique_id: panel_consumers
+        default_entity_id: sensor.panel_consumers
+        state: "{% from 'panel.jinja' import POWER %}{{ states(POWER) }}"
+        attributes:
+          rows: "{% from 'panel.jinja' import panel_consumers %}{{ panel_consumers() | from_json }}"
+
+  - sensor:
+      - name: Panel leaving
+        unique_id: panel_leaving
+        default_entity_id: sensor.panel_leaving
+        state: "{% from 'panel.jinja' import panel_leaving %}{{ (panel_leaving() | from_json).open }}"
+        attributes:
+          data: "{% from 'panel.jinja' import panel_leaving %}{{ panel_leaving() | from_json }}"
+
+automation:
+  # A key chooses what the large display shows; the same key again goes back.
+  - id: panel_choose_view
+    alias: "Panel: choose a view"
+    mode: queued
+    triggers:
+      - trigger: event
+        event_type: buttonplus_panel_button
+        event_data: {panel: hall, gesture: short}
+    variables:
+      keys:
+        weather: {bar1_l: wind, bar1_r: default, bar2_l: uv, bar2_r: temperature}
+        power: {bar1_l: default, bar1_r: usage}
+        bins: {bar1_l: residual, bar1_r: cardboard, bar2_l: green, bar2_r: paper}
+      view: "{{ keys.get(trigger.event.data.page, {}).get(trigger.event.data.slot, '') }}"
+      shown: "{{ states('input_select.panel_view') }}"
+    conditions: "{{ view != '' }}"
+    actions:
+      - action: input_select.select_option
+        target: {entity_id: input_select.panel_view}
+        data:
+          # waste page: first press the dates of one type, second press five weeks, third press back
+          option: >-
+            {% if trigger.event.data.page == 'bins' and shown == view %}weeks
+            {% elif shown in [view, 'weeks'] %}default
+            {% else %}{{ view }}{% endif %}
+
+  - id: panel_reset_view
+    alias: "Panel: back to the normal view on another page"
+    triggers:
+      - trigger: state
+        entity_id: sensor.buttonplus_hall
+        attribute: page
+    actions:
+      - action: input_select.select_option
+        target: {entity_id: input_select.panel_view}
+        data: {option: default}
+
+  - id: panel_bins_done
+    alias: "Panel: long press on a waste key = put out"
+    triggers:
+      - trigger: event
+        event_type: buttonplus_panel_button
+        event_data: {panel: hall, gesture: long, page: bins}
+    variables:
+      due: "{{ (state_attr('sensor.panel_calendar', 'bins') or {}).values() | selectattr('due') | map(attribute='date') | sort | first | default('') }}"
+    conditions: "{{ due != '' }}"
+    actions:
+      - action: input_text.set_value
+        target: {entity_id: input_text.panel_bins_done}
+        data: {value: "{{ due }}"}
+
+  # All other keys: page, key and gesture together say what to do.
+  - id: panel_keys
+    alias: "Panel: keys"
+    mode: queued
+    triggers:
+      - trigger: event
+        event_type: buttonplus_panel_button
+        event_data: {panel: hall}
+    variables:
+      key: "{{ trigger.event.data.page }} {{ trigger.event.data.slot }} {{ trigger.event.data.gesture }}"
+      lights: "{% from 'panel.jinja' import LIGHTS %}{{ LIGHTS | map(attribute=1) | list }}"
+      players: "{% from 'panel.jinja' import PLAYERS %}{{ PLAYERS | map(attribute=1) | list }}"
+      player: "{% from 'panel.jinja' import PLAYER %}{{ PLAYER }}"
+      garage: "{% from 'panel.jinja' import GARAGE %}{{ GARAGE }}"
+      lock: "{% from 'panel.jinja' import LOCK %}{{ LOCK }}"
+    actions:
+      - choose:
+          - conditions: "{{ key in ['home bar1_l short', 'leaving bar1_l short'] }}"
+            sequence:
+              - action: light.turn_off
+                target: {entity_id: "{{ lights }}"}
+          - conditions: "{{ key in ['home bar1_r short', 'leaving bar1_r short'] }}"
+            sequence:
+              - action: cover.toggle
+                target: {entity_id: "{{ garage }}"}
+          # Only locks. Anyone in front of the panel could press an "unlock" key.
+          - conditions: "{{ key == 'home bar2_l short' }}"
+            sequence:
+              - action: lock.lock
+                target: {entity_id: "{{ lock }}"}
+          - conditions: "{{ key == 'leaving bar2_l short' }}"
+            sequence:
+              - action: media_player.media_pause
+                target: {entity_id: "{{ players }}"}
+          - conditions: "{{ key == 'leaving bar2_r short' }}"
+            sequence:
+              - action: light.turn_off
+                target: {entity_id: "{{ lights }}"}
+              - action: media_player.media_pause
+                target: {entity_id: "{{ players }}"}
+              - action: buttonplus_panel.page
+                data: {panel: hall, page: home}
+          - conditions: "{{ key == 'music bar1_l short' }}"
+            sequence:
+              - action: media_player.media_play_pause
+                target: {entity_id: "{{ player }}"}
+          - conditions: "{{ key == 'music bar1_r short' }}"
+            sequence:
+              - action: media_player.media_next_track
+                target: {entity_id: "{{ player }}"}
+          - conditions: "{{ key == 'music bar1_r long' }}"
+            sequence:
+              - action: media_player.media_previous_track
+                target: {entity_id: "{{ player }}"}
+          - conditions: "{{ key in ['music bar2_l short', 'music bar2_r short'] }}"
+            sequence:
+              - action: media_player.volume_set
+                target: {entity_id: "{{ player }}"}
+                data:
+                  volume_level: >-
+                    {% set v = state_attr(player, 'volume_level') | float(0) + (0.05 if 'bar2_r' in key else -0.05) %}
+                    {{ [0, [1, v] | min] | max | round(2) }}

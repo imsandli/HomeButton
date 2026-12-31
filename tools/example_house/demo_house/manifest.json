@@ -1,0 +1,10 @@
+{
+  "domain": "demo_house",
+  "name": "Invented house for the example panel",
+  "version": "1.0.0",
+  "dependencies": ["recorder", "light", "cover", "lock", "media_player", "weather", "calendar"],
+  "after_dependencies": ["buttonplus_panel"],
+  "codeowners": [],
+  "requirements": [],
+  "iot_class": "calculated"
+}

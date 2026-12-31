@@ -33,7 +33,8 @@ Assistant installation; `tools/sync_server.sh <config folder>` refreshes the cop
 
 1. Copy `server/buttonplus_panel/` to `<config>/custom_components/buttonplus_panel/`.
 2. Put a layout file into the config folder, for example `buttonplus/panel.yaml`
-   (start from `server/example-layout.yaml`).
+   (start from `server/example-layout.yaml`, or take the six ready-made pages in
+   [example/](example/)).
 3. Add to `configuration.yaml` and restart Home Assistant:
 
    ```yaml
@@ -137,8 +138,11 @@ config folder and `PANEL` to the panel's name. `tools/fake_panel.py` stands in f
 `tools/test_server_core.py`, `test_server_panel.py` and `test_server_cover.py` test the layout,
 the sending and the covers without Home Assistant.
 
-`server/demo/demo-layout.yaml` is a larger example with five pages (home, weather, power prices,
-heating, solar) and fixed values; the screenshots in `docs/screenshots/` are made from it:
+`tools/simulate.py --page=ID` draws a single page. `tools/render_example.py` tests the ready-made
+pages in [example/](example/) in a throwaway Home Assistant and draws their pictures.
+
+`server/demo/demo-layout.yaml` is a layout with five pages (home, weather, power prices,
+heating, solar) and fixed values; the screenshots in `docs/screenshots/` without `example-` in their name are made from it:
 
 ```bash
 python3 server/demo/make_demo_layout.py            # writes demo-layout.yaml

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Render an exported layout with the firmware's own UI code and write PNGs.
 
-    tools/simulate.py [--one-piece] [--bars=N] [export dir] [output dir]
+    tools/simulate.py [--one-piece] [--bars=N] [--page=ID] [export dir] [output dir]
 
---bars=N draws a panel with N bars (0 to 3, default 2).
+--bars=N draws a panel with N bars (0 to 3, default 2), --page=ID only that page.
 
 The memory figures are exact for this allocator: glibc's per-thread cache of freed blocks is
 switched off, because it would count freed blocks as used.
@@ -47,6 +47,11 @@ def main():
         r = docker(["-v", f"{REPO}:/project"], "/project/sim/build.sh")
         print(r.stdout[-300:], r.stderr[-300:])
     pages = [p["id"] for p in json.loads((export / "config.json").read_text())["payload"]["pages"]]
+    only = next((a.split("=", 1)[1] for a in sys.argv[1:] if a.startswith("--page=")), None)
+    if only is not None:
+        if only not in pages:
+            sys.exit(f"no page {only!r}, there are: {', '.join(pages)}")
+        pages = [only]
     with tempfile.TemporaryDirectory() as tmp:
         script = " ; ".join(
             f"rm -rf /fs/* ; GLIBC_TUNABLES=glibc.malloc.tcache_count=0 {os.environ.get('SIM_ENV', '')} /project/sim/build/sim /in/{source} /in/icons /out/{p}.shot {p} {bars} > /out/{p}.json 2> /out/{p}.log"

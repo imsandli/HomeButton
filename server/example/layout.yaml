@@ -1,0 +1,212 @@
+# Example panel: one large display (320×240) and two bars. Goes to <config>/buttonplus/panel.yaml.
+# Belongs to package.yaml (helpers, sensors, automations) and panel.jinja (your entities).
+# How a layout file works: ../README.md, "Layout file".
+#
+# Colours. Captions and resting icons take the colour of their page: gold #FFC800, blue #64B5F6
+# (weather), violet #B39DDB (power), pink #F48FB1 (music). Values are white. States are the same
+# everywhere: green #4CAF50 in order, orange #FF6D00 needs attention, red #F44336 a problem.
+# A key shows the state of what it switches, never a command.
+
+global:
+  # Dims by the panel's own clock, also without the server
+  brightness: {main: 70, bars: 60, idle_timeout_s: 90, main_dim: 25, bars_dim: 22, led_idle_scale: 0.5, dim_from_h: 22, dim_to_h: 6}
+  home_after_s: 60            # back to the first page after this long without a key press
+  main:
+    bg: "#000000"
+    widgets:
+      - {id: dots, type: page_dots, align: bottom_mid, y: 3}
+      - {id: link, type: status_dot, align: bottom_right, x: 4, y: 3}   # green = server connected
+  buttons:
+    main_l: {short: {local: page_prev}}
+    main_r: {short: {local: page_next}}
+
+pages:
+  # ---------------------------------------------------------------------------------------- home
+  - id: home
+    name: Home
+    main:
+      widgets:
+        - {id: in_t, type: label, align: top_left, x: 6, y: 4, size: 14, color: "#FFC800", text: Inside}
+        - {id: in, type: label, align: top_left, x: 6, y: 20, size: 24, color: "#FFFFFF", text: "{% from 'panel.jinja' import number, INSIDE %}{{ number(INSIDE) }}°"}
+        - {id: clock, type: clock, fmt: "%H:%M", align: top_mid, y: 2, font: montserrat, size: 28}
+        - {id: date, type: label, align: top_mid, y: 36, size: 14, color: "#A6A6A6", text: "{% from 'panel.jinja' import DAYS, MONTHS %}{{ DAYS[now().weekday()] }}, {{ now().day }} {{ MONTHS[now().month - 1] }}"}
+        - {id: out_t, type: label, align: top_right, x: 6, y: 4, size: 14, color: "#FFC800", text: Outside}
+        - {id: out, type: label, align: top_right, x: 6, y: 20, size: 24, color: "#FFFFFF", text: "{% from 'panel.jinja' import number, OUTSIDE %}{{ number(OUTSIDE) }}°"}
+        - {id: line, type: divider, align: top_mid, y: 58, w: 308}
+        - {id: w_t, type: label, align: top_left, x: 6, y: 62, size: 14, color: "#FFC800", text: "{{ (state_attr('sensor.panel_weather', 'tomorrow') or {}).get('title', '') }}"}
+        - {id: w, type: label, align: top_left, x: 6, y: 78, size: 18, color: "#FFFFFF", text: "{{ (state_attr('sensor.panel_weather', 'tomorrow') or {}).get('text', '') }}"}
+        - {id: a0_t, type: label, align: top_left, x: 6, y: 106, size: 14, color: "#FFC800", text: "{{ ((state_attr('sensor.panel_calendar', 'appointments') or [])[0:1] | first | default({})).get('when', '') }}"}
+        - {id: a0, type: label, align: top_left, x: 6, y: 122, size: 18, color: "#FFFFFF", text: "{{ ((state_attr('sensor.panel_calendar', 'appointments') or [])[0:1] | first | default({})).get('text', '') }}"}
+        - {id: a1_t, type: label, align: top_left, x: 6, y: 150, size: 14, color: "#FFC800", text: "{{ ((state_attr('sensor.panel_calendar', 'appointments') or [])[1:2] | first | default({})).get('when', '') }}"}
+        - {id: a1, type: label, align: top_left, x: 6, y: 166, size: 18, color: "#FFFFFF", text: "{{ ((state_attr('sensor.panel_calendar', 'appointments') or [])[1:2] | first | default({})).get('text', '') }}"}
+        # Only while something has to go outside
+        - {id: bins, type: label, align: bottom_left, x: 6, y: 18, size: 14, color: "#FF6D00", text: "{% set s = states('sensor.panel_calendar') %}{{ '' if s in ['nothing due', 'unknown', 'unavailable'] else '■ Put out: ' ~ s }}"}
+    bars:
+      bar1_l: {icon: "mdi_lightbulb_{{ 'on' if (state_attr('sensor.panel_leaving', 'data') or {}).get('lights', 0) > 0 else 'off' }}_48", icon_color: "{{ '#FFC800' if (state_attr('sensor.panel_leaving', 'data') or {}).get('lights', 0) > 0 else '#7A7A7A' }}", sub_color: "#FFC800", sub: Lights, label: "{% set n = (state_attr('sensor.panel_leaving', 'data') or {}).get('lights', 0) %}{{ n ~ ' on' if n else 'Off' }}"}
+      bar1_r: {icon: "mdi_garage_{% from 'panel.jinja' import GARAGE %}{{ 'variant' if is_state(GARAGE, 'closed') else 'open_variant' }}_48", icon_color: "{% from 'panel.jinja' import GARAGE %}{{ '#4CAF50' if is_state(GARAGE, 'closed') else '#F44336' }}", sub_color: "#FFC800", sub: Garage, label: "{% from 'panel.jinja' import GARAGE %}{{ states(GARAGE) | capitalize }}"}
+      bar2_l: {icon: "mdi_{% from 'panel.jinja' import LOCK %}{{ 'lock' if is_state(LOCK, 'locked') else 'lock_open_variant' }}_48", icon_color: "{% from 'panel.jinja' import LOCK %}{{ '#4CAF50' if is_state(LOCK, 'locked') else '#F44336' }}", sub_color: "#FFC800", sub: Door, label: "{% from 'panel.jinja' import LOCK %}{{ {'locked': 'Locked', 'unlocked': 'Open'}.get(states(LOCK), '–') }}"}
+      bar2_r: {icon: mdi_exit_run_48, icon_color: "{{ (state_attr('sensor.panel_leaving', 'data') or {}).get('color', '#FFC800') }}", sub_color: "#FFC800", sub: Leaving, label: "{% set n = states('sensor.panel_leaving') | int(0) %}{{ n ~ ' open' if n else 'All set' }}"}
+    buttons:
+      bar2_r: {short: {local: page_goto, target: leaving}}   # the panel does this itself
+
+  # ------------------------------------------------------------------------------------- weather
+  # The middle shows one of four views; each key chooses one (automation "choose a view").
+  - id: weather
+    name: Weather
+    main:
+      widgets:
+        - {id: out_t, type: label, align: top_left, x: 6, y: 4, size: 14, color: "#64B5F6", text: Outside}
+        - {id: out, type: label, align: top_left, x: 6, y: 20, size: 28, color: "#FFFFFF", text: "{% from 'panel.jinja' import number, OUTSIDE %}{{ number(OUTSIDE) }} °C"}
+        - {id: icon, type: icon, align: top_mid, x: -34, y: 2, icon_color: "#FFC800", icon: "{{ state_attr('sensor.panel_weather', 'icon_id') or 'mdi_weather_cloudy_48' }}"}
+        - {id: hum_t, type: label, align: top_right, x: 6, y: 4, size: 14, color: "#64B5F6", text: Humidity · Pressure}
+        - {id: hum, type: label, align: top_right, x: 6, y: 24, size: 18, color: "#FFFFFF", text: "{% from 'panel.jinja' import WEATHER %}{{ state_attr(WEATHER, 'humidity') | round(0, default='–') }} % · {{ state_attr(WEATHER, 'pressure') | round(0, default='–') }}"}
+        - {id: line, type: divider, align: top_mid, y: 58, w: 308}
+        - {id: v_t, type: label, align: top_left, x: 6, y: 58, size: 14, color: "#64B5F6", text: "{% from 'panel.jinja' import weather_view %}{{ weather_view('title') }}"}
+        - {id: v_r, type: label, align: top_right, x: 6, y: 58, size: 14, color: "#FFFFFF", text: "{% from 'panel.jinja' import weather_view %}{{ weather_view('right') }}"}
+        - {id: v, type: bar_graph, align: top_left, x: 4, y: 76, h: 34, bar_w: 19, gap: 4, min: 0, max: 1, size: 14, color: "#A6A6A6", bars: "{% from 'panel.jinja' import weather_view %}{{ weather_view('bars') }}", y_labels: "{% from 'panel.jinja' import weather_view %}{{ weather_view('y') }}", x_labels: ["", ""]}
+        - {id: h0, type: label, align: top_left, x: 26, y: 128, size: 14, color: "#A6A6A6", text: "{% from 'panel.jinja' import weather_view %}{{ weather_view('h0') }}"}
+        - {id: h1, type: label, align: top_left, x: 95, y: 128, size: 14, color: "#A6A6A6", text: "{% from 'panel.jinja' import weather_view %}{{ weather_view('h1') }}"}
+        - {id: h2, type: label, align: top_left, x: 164, y: 128, size: 14, color: "#A6A6A6", text: "{% from 'panel.jinja' import weather_view %}{{ weather_view('h2') }}"}
+        - {id: h3, type: label, align: top_left, x: 233, y: 128, size: 14, color: "#A6A6A6", text: "{% from 'panel.jinja' import weather_view %}{{ weather_view('h3') }}"}
+        - {id: line2, type: divider, align: top_mid, y: 146, w: 308}
+        - {id: d0n, type: label, align: top_mid, x: -120, y: 150, size: 14, color: "#64B5F6", text: "{{ ((state_attr('sensor.panel_weather', 'days') or [])[0:1] | first | default({})).get('day', '') }}"}
+        - {id: d0i, type: icon, align: top_mid, x: -120, y: 167, icon_color: "#FFFFFF", icon: "{{ ((state_attr('sensor.panel_weather', 'days') or [])[0:1] | first | default({})).get('icon', 'mdi_weather_cloudy_32') }}"}
+        - {id: d0t, type: label, align: top_mid, x: -120, y: 202, size: 14, color: "#FFFFFF", text: "{{ ((state_attr('sensor.panel_weather', 'days') or [])[0:1] | first | default({})).get('temp', '') }}"}
+        - {id: d1n, type: label, align: top_mid, x: -40, y: 150, size: 14, color: "#64B5F6", text: "{{ ((state_attr('sensor.panel_weather', 'days') or [])[1:2] | first | default({})).get('day', '') }}"}
+        - {id: d1i, type: icon, align: top_mid, x: -40, y: 167, icon_color: "#FFFFFF", icon: "{{ ((state_attr('sensor.panel_weather', 'days') or [])[1:2] | first | default({})).get('icon', 'mdi_weather_cloudy_32') }}"}
+        - {id: d1t, type: label, align: top_mid, x: -40, y: 202, size: 14, color: "#FFFFFF", text: "{{ ((state_attr('sensor.panel_weather', 'days') or [])[1:2] | first | default({})).get('temp', '') }}"}
+        - {id: d2n, type: label, align: top_mid, x: 40, y: 150, size: 14, color: "#64B5F6", text: "{{ ((state_attr('sensor.panel_weather', 'days') or [])[2:3] | first | default({})).get('day', '') }}"}
+        - {id: d2i, type: icon, align: top_mid, x: 40, y: 167, icon_color: "#FFFFFF", icon: "{{ ((state_attr('sensor.panel_weather', 'days') or [])[2:3] | first | default({})).get('icon', 'mdi_weather_cloudy_32') }}"}
+        - {id: d2t, type: label, align: top_mid, x: 40, y: 202, size: 14, color: "#FFFFFF", text: "{{ ((state_attr('sensor.panel_weather', 'days') or [])[2:3] | first | default({})).get('temp', '') }}"}
+        - {id: d3n, type: label, align: top_mid, x: 120, y: 150, size: 14, color: "#64B5F6", text: "{{ ((state_attr('sensor.panel_weather', 'days') or [])[3:4] | first | default({})).get('day', '') }}"}
+        - {id: d3i, type: icon, align: top_mid, x: 120, y: 167, icon_color: "#FFFFFF", icon: "{{ ((state_attr('sensor.panel_weather', 'days') or [])[3:4] | first | default({})).get('icon', 'mdi_weather_cloudy_32') }}"}
+        - {id: d3t, type: label, align: top_mid, x: 120, y: 202, size: 14, color: "#FFFFFF", text: "{{ ((state_attr('sensor.panel_weather', 'days') or [])[3:4] | first | default({})).get('temp', '') }}"}
+    bars:
+      bar1_l: {bg: "{% from 'panel.jinja' import key_bg %}{{ key_bg('wind', '#12324F') }}", icon: mdi_weather_windy_48, icon_color: "#64B5F6", sub_color: "#64B5F6", sub: Wind, label: "{{ state_attr('sensor.panel_weather', 'wind') or '–' }}"}
+      bar1_r: {bg: "{% from 'panel.jinja' import key_bg %}{{ key_bg('default', '#12324F') }}", icon: mdi_weather_rainy_48, icon_color: "#64B5F6", sub_color: "#64B5F6", sub: Rain, label: "{{ states('sensor.panel_weather') }}"}
+      bar2_l: {bg: "{% from 'panel.jinja' import key_bg %}{{ key_bg('uv', '#12324F') }}", icon: mdi_white_balance_sunny_48, icon_color: "#64B5F6", sub_color: "#64B5F6", sub: UV, label: "{{ state_attr('sensor.panel_weather', 'uv') or '–' }}"}
+      bar2_r: {bg: "{% from 'panel.jinja' import key_bg %}{{ key_bg('temperature', '#12324F') }}", icon: mdi_thermometer_48, icon_color: "#64B5F6", sub_color: "#64B5F6", sub: Outside, label: "{% from 'panel.jinja' import number, OUTSIDE %}{{ number(OUTSIDE, 0) }}°"}
+
+  # ---------------------------------------------------------------------------------------- bins
+  # Overview; short press = the next five dates of that type, again = five weeks with all types,
+  # again = back. Long press = the bins of the day are outside.
+  - id: bins
+    name: Waste
+    main:
+      widgets:
+        - {id: title, type: label, align: top_left, x: 6, y: 4, size: 18, color: "#FFC800", text: "{% from 'panel.jinja' import bin_field %}{% set v = states('input_select.panel_view') %}{{ '' if v == 'weeks' else (bin_field(v, 'name') or 'Waste collection') }}"}
+        - {id: b0l, type: label, align: top_left, x: 6, y: 36, size: 18, color: "{% from 'panel.jinja' import bin_row %}{{ bin_row(0, 'color') or '#FFFFFF' }}", text: "{% from 'panel.jinja' import bin_row %}{{ bin_row(0, 'left') }}"}
+        - {id: b0r, type: label, align: top_right, x: 6, y: 36, size: 16, color: "#A6A6A6", text: "{% from 'panel.jinja' import bin_row %}{{ bin_row(0, 'right') }}"}
+        - {id: b1l, type: label, align: top_left, x: 6, y: 67, size: 18, color: "{% from 'panel.jinja' import bin_row %}{{ bin_row(1, 'color') or '#FFFFFF' }}", text: "{% from 'panel.jinja' import bin_row %}{{ bin_row(1, 'left') }}"}
+        - {id: b1r, type: label, align: top_right, x: 6, y: 67, size: 16, color: "#A6A6A6", text: "{% from 'panel.jinja' import bin_row %}{{ bin_row(1, 'right') }}"}
+        - {id: b2l, type: label, align: top_left, x: 6, y: 98, size: 18, color: "{% from 'panel.jinja' import bin_row %}{{ bin_row(2, 'color') or '#FFFFFF' }}", text: "{% from 'panel.jinja' import bin_row %}{{ bin_row(2, 'left') }}"}
+        - {id: b2r, type: label, align: top_right, x: 6, y: 98, size: 16, color: "#A6A6A6", text: "{% from 'panel.jinja' import bin_row %}{{ bin_row(2, 'right') }}"}
+        - {id: b3l, type: label, align: top_left, x: 6, y: 129, size: 18, color: "{% from 'panel.jinja' import bin_row %}{{ bin_row(3, 'color') or '#FFFFFF' }}", text: "{% from 'panel.jinja' import bin_row %}{{ bin_row(3, 'left') }}"}
+        - {id: b3r, type: label, align: top_right, x: 6, y: 129, size: 16, color: "#A6A6A6", text: "{% from 'panel.jinja' import bin_row %}{{ bin_row(3, 'right') }}"}
+        - {id: b4l, type: label, align: top_left, x: 6, y: 160, size: 18, color: "{% from 'panel.jinja' import bin_row %}{{ bin_row(4, 'color') or '#FFFFFF' }}", text: "{% from 'panel.jinja' import bin_row %}{{ bin_row(4, 'left') }}"}
+        - {id: b4r, type: label, align: top_right, x: 6, y: 160, size: 16, color: "#A6A6A6", text: "{% from 'panel.jinja' import bin_row %}{{ bin_row(4, 'right') }}"}
+        - {id: hint, type: label, align: top_left, x: 6, y: 196, size: 14, color: "#FF6D00", text: "{{ '' if states('sensor.panel_calendar') in ['nothing due', 'unknown', 'unavailable'] or is_state('input_select.panel_view', 'weeks') else 'Long press on a key = put out' }}"}
+        - {id: weeks, type: canvas, align: top_left, x: 0, y: 0, w: 320, h: 222, draw: "{{ (state_attr('sensor.panel_calendar', 'weeks') or []) | to_json if is_state('input_select.panel_view', 'weeks') else '[]' }}"}
+    bars:   # in the five-week view the icons take the colours of the squares: they are the legend
+      bar1_l: {bg: "{% from 'panel.jinja' import key_bg %}{{ key_bg('residual', '#3A2E00') }}", icon: mdi_trash_can_48, icon_color: "{% from 'panel.jinja' import BINS, bin_field %}{{ BINS['residual'].color if is_state('input_select.panel_view', 'weeks') else '#FF6D00' if bin_field('residual', 'due') == 'True' else '#FFC800' }}", sub_color: "#FFC800", sub: {text: "{% from 'panel.jinja' import BINS %}{{ BINS['residual'].name }}", size: 14}, label: {size: 18, text: "{% from 'panel.jinja' import bin_field %}{{ bin_field('residual', 'short') or '–' }}"}}
+      bar1_r: {bg: "{% from 'panel.jinja' import key_bg %}{{ key_bg('cardboard', '#3A2E00') }}", icon: mdi_package_variant_48, icon_color: "{% from 'panel.jinja' import BINS, bin_field %}{{ BINS['cardboard'].color if is_state('input_select.panel_view', 'weeks') else '#FF6D00' if bin_field('cardboard', 'due') == 'True' else '#FFC800' }}", sub_color: "#FFC800", sub: {text: "{% from 'panel.jinja' import BINS %}{{ BINS['cardboard'].name }}", size: 14}, label: {size: 18, text: "{% from 'panel.jinja' import bin_field %}{{ bin_field('cardboard', 'short') or '–' }}"}}
+      bar2_l: {bg: "{% from 'panel.jinja' import key_bg %}{{ key_bg('green', '#3A2E00') }}", icon: mdi_leaf_48, icon_color: "{% from 'panel.jinja' import BINS, bin_field %}{{ BINS['green'].color if is_state('input_select.panel_view', 'weeks') else '#FF6D00' if bin_field('green', 'due') == 'True' else '#FFC800' }}", sub_color: "#FFC800", sub: {text: "{% from 'panel.jinja' import BINS %}{{ BINS['green'].name }}", size: 14}, label: {size: 18, text: "{% from 'panel.jinja' import bin_field %}{{ bin_field('green', 'short') or '–' }}"}}
+      bar2_r: {bg: "{% from 'panel.jinja' import key_bg %}{{ key_bg('paper', '#3A2E00') }}", icon: mdi_newspaper_variant_48, icon_color: "{% from 'panel.jinja' import BINS, bin_field %}{{ BINS['paper'].color if is_state('input_select.panel_view', 'weeks') else '#FF6D00' if bin_field('paper', 'due') == 'True' else '#FFC800' }}", sub_color: "#FFC800", sub: {text: "{% from 'panel.jinja' import BINS %}{{ BINS['paper'].name }}", size: 14}, label: {size: 18, text: "{% from 'panel.jinja' import bin_field %}{{ bin_field('paper', 'short') or '–' }}"}}
+
+  # --------------------------------------------------------------------------------------- power
+  # What uses power now (default), or the energy used per hour over the last 24 hours.
+  - id: power
+    name: Power
+    main:
+      widgets:
+        - {id: t, type: label, align: top_left, x: 6, y: 4, size: 14, color: "#B39DDB", text: "{{ 'Used in 24 hours' if is_state('input_select.panel_view', 'usage') else 'Power now' }}"}
+        - {id: v, type: label, align: top_left, x: 6, y: 20, size: 28, color: "#FFFFFF", text: "{% from 'panel.jinja' import watts, POWER %}{{ states('sensor.panel_usage') ~ ' kWh' if is_state('input_select.panel_view', 'usage') else watts(states(POWER)) }}"}
+        - {id: r, type: label, align: top_right, x: 6, y: 30, size: 14, color: "#A6A6A6", text: "{{ 'most at ' ~ state_attr('sensor.panel_usage', 'peak_hour') if is_state('input_select.panel_view', 'usage') else 'largest first' }}"}
+        - {id: graph, type: bar_graph, align: top_left, x: 4, y: 66, h: 118, bar_w: 10, gap: 2, min: 0, max: 1, size: 14, color: "#A6A6A6", bars: "{{ (state_attr('sensor.panel_usage', 'bars') or []) | to_json if is_state('input_select.panel_view', 'usage') else '[]' }}", y_labels: "{{ (state_attr('sensor.panel_usage', 'y') or ['', '']) | to_json }}", x_labels: "{{ (state_attr('sensor.panel_usage', 'x') or ['', '']) | to_json }}"}
+        # Covers the graph and draws a bar below each row
+        - {id: cover, type: canvas, align: top_left, x: 0, y: 58, w: 320, h: 168, draw: "{% if is_state('input_select.panel_view', 'usage') %}[]{% else %}{% set ns = namespace(ops=[{'op': 'fill_rect', 'x': 0, 'y': 0, 'w': 320, 'h': 168, 'c': '#000000'}]) %}{% for r in state_attr('sensor.panel_consumers', 'rows') or [] %}{% set ns.ops = ns.ops + [{'op': 'fill_rect', 'x': 6, 'y': 22 + 27 * loop.index0, 'w': [(308 * r.share) | int, 1] | max, 'h': 3, 'c': '#7A7A7A' if loop.last else '#B39DDB'}] %}{% endfor %}{{ ns.ops | to_json }}{% endif %}"}
+        - {id: line, type: divider, align: top_mid, y: 56, w: 308}
+        - {id: c0n, type: label, align: top_left, x: 6, y: 60, size: 16, color: "#B39DDB", text: "{{ '' if is_state('input_select.panel_view', 'usage') else ((state_attr('sensor.panel_consumers', 'rows') or [])[0:1] | first | default({})).get('name', '') }}"}
+        - {id: c0w, type: label, align: top_right, x: 6, y: 60, size: 16, color: "#FFFFFF", text: "{{ '' if is_state('input_select.panel_view', 'usage') else ((state_attr('sensor.panel_consumers', 'rows') or [])[0:1] | first | default({})).get('text', '') }}"}
+        - {id: c1n, type: label, align: top_left, x: 6, y: 87, size: 16, color: "#B39DDB", text: "{{ '' if is_state('input_select.panel_view', 'usage') else ((state_attr('sensor.panel_consumers', 'rows') or [])[1:2] | first | default({})).get('name', '') }}"}
+        - {id: c1w, type: label, align: top_right, x: 6, y: 87, size: 16, color: "#FFFFFF", text: "{{ '' if is_state('input_select.panel_view', 'usage') else ((state_attr('sensor.panel_consumers', 'rows') or [])[1:2] | first | default({})).get('text', '') }}"}
+        - {id: c2n, type: label, align: top_left, x: 6, y: 114, size: 16, color: "#B39DDB", text: "{{ '' if is_state('input_select.panel_view', 'usage') else ((state_attr('sensor.panel_consumers', 'rows') or [])[2:3] | first | default({})).get('name', '') }}"}
+        - {id: c2w, type: label, align: top_right, x: 6, y: 114, size: 16, color: "#FFFFFF", text: "{{ '' if is_state('input_select.panel_view', 'usage') else ((state_attr('sensor.panel_consumers', 'rows') or [])[2:3] | first | default({})).get('text', '') }}"}
+        - {id: c3n, type: label, align: top_left, x: 6, y: 141, size: 16, color: "#B39DDB", text: "{{ '' if is_state('input_select.panel_view', 'usage') else ((state_attr('sensor.panel_consumers', 'rows') or [])[3:4] | first | default({})).get('name', '') }}"}
+        - {id: c3w, type: label, align: top_right, x: 6, y: 141, size: 16, color: "#FFFFFF", text: "{{ '' if is_state('input_select.panel_view', 'usage') else ((state_attr('sensor.panel_consumers', 'rows') or [])[3:4] | first | default({})).get('text', '') }}"}
+        - {id: c4n, type: label, align: top_left, x: 6, y: 168, size: 16, color: "#B39DDB", text: "{{ '' if is_state('input_select.panel_view', 'usage') else ((state_attr('sensor.panel_consumers', 'rows') or [])[4:5] | first | default({})).get('name', '') }}"}
+        - {id: c4w, type: label, align: top_right, x: 6, y: 168, size: 16, color: "#FFFFFF", text: "{{ '' if is_state('input_select.panel_view', 'usage') else ((state_attr('sensor.panel_consumers', 'rows') or [])[4:5] | first | default({})).get('text', '') }}"}
+        - {id: c5n, type: label, align: top_left, x: 6, y: 195, size: 16, color: "#B39DDB", text: "{{ '' if is_state('input_select.panel_view', 'usage') else ((state_attr('sensor.panel_consumers', 'rows') or [])[5:6] | first | default({})).get('name', '') }}"}
+        - {id: c5w, type: label, align: top_right, x: 6, y: 195, size: 16, color: "#FFFFFF", text: "{{ '' if is_state('input_select.panel_view', 'usage') else ((state_attr('sensor.panel_consumers', 'rows') or [])[5:6] | first | default({})).get('text', '') }}"}
+    bars:
+      bar1_l: {bg: "{% from 'panel.jinja' import key_bg %}{{ key_bg('default', '#2B2140') }}", icon: mdi_flash_48, icon_color: "#B39DDB", sub_color: "#B39DDB", sub: Now, label: "{% from 'panel.jinja' import watts, POWER %}{{ watts(states(POWER)) }}"}
+      bar1_r: {bg: "{% from 'panel.jinja' import key_bg %}{{ key_bg('usage', '#2B2140') }}", icon: mdi_chart_bar_48, icon_color: "#B39DDB", sub_color: "#B39DDB", sub: 24 hours, label: "{{ states('sensor.panel_usage') | float(0) | round | int }} kWh"}
+      bar2_l: {icon: mdi_arrow_up_bold_circle_48, icon_color: "#B39DDB", sub_color: "#B39DDB", sub: "{{ state_attr('sensor.panel_usage', 'peak_hour') or 'Peak' }}", label: "{{ state_attr('sensor.panel_usage', 'peak') or '–' }}"}
+      bar2_r: {icon: mdi_washing_machine_48, icon_color: "{% from 'panel.jinja' import APPLIANCES %}{{ '#64B5F6' if is_state(APPLIANCES[0][1], 'on') else '#7A7A7A' }}", sub_color: "#B39DDB", sub: Washer, label: "{% from 'panel.jinja' import APPLIANCES %}{{ 'On' if is_state(APPLIANCES[0][1], 'on') else 'Off' }}"}
+
+  # --------------------------------------------------------------------------------------- music
+  - id: music
+    name: Music
+    main:
+      widgets:
+        - {id: room, type: label, align: top_left, x: 6, y: 4, size: 14, color: "#F48FB1", text: "{% from 'panel.jinja' import PLAYER %}{{ state_attr(PLAYER, 'friendly_name') or 'Music' }}"}
+        - {id: state, type: label, align: top_left, x: 6, y: 20, size: 24, color: "#FFFFFF", text: "{% from 'panel.jinja' import PLAYER %}{{ {'playing': 'Playing', 'paused': 'Paused', 'idle': 'Ready', 'buffering': 'Loading'}.get(states(PLAYER), 'Off') }}"}
+        - {id: vol_t, type: label, align: top_right, x: 6, y: 4, size: 14, color: "#F48FB1", text: Volume}
+        - {id: vol, type: label, align: top_right, x: 6, y: 20, size: 24, color: "#FFFFFF", text: "{% from 'panel.jinja' import PLAYER %}{% set v = state_attr(PLAYER, 'volume_level') %}{{ '–' if v is none else (v * 100) | round | int }} %"}
+        - {id: line, type: divider, align: top_mid, y: 58, w: 308}
+        # The server fetches the picture and sends it to the panel while this page is visible
+        - id: player
+          type: media_player
+          align: top_left
+          x: 6
+          y: 68
+          w: 306
+          cover_size: 120
+          cover: "{% from 'panel.jinja' import PLAYER %}{{ state_attr(PLAYER, 'entity_picture') or '' if has_value(PLAYER) else '' }}"
+          show_state: false
+          icon_color: "#F48FB1"
+          state: "{% from 'panel.jinja' import PLAYER %}{{ states(PLAYER) }}"
+          title: {size: 18, text: "{% from 'panel.jinja' import PLAYER %}{{ state_attr(PLAYER, 'media_title') or 'Nothing selected' }}"}
+          artist: "{% from 'panel.jinja' import PLAYER %}{{ state_attr(PLAYER, 'media_artist') or '' }}"
+          album: "{% from 'panel.jinja' import PLAYER %}{{ state_attr(PLAYER, 'media_album_name') or '' }}"
+          album_size: 14
+          album_color: "#A6A6A6"
+        - {id: vol_b, type: canvas, align: top_left, x: 6, y: 202, w: 308, h: 8, draw: "{% from 'panel.jinja' import PLAYER %}{{ [{'op': 'fill_rect', 'x': 0, 'y': 0, 'w': 308, 'h': 8, 'c': '#333333'}, {'op': 'fill_rect', 'x': 0, 'y': 0, 'w': [((state_attr(PLAYER, 'volume_level') or 0) * 308) | int, 1] | max, 'h': 8, 'c': '#F48FB1'}] | to_json }}"}
+    bars:   # next title: long press = previous
+      bar1_l: {icon: "mdi_{% from 'panel.jinja' import PLAYER %}{{ 'play' if is_state(PLAYER, 'playing') else 'pause' }}_48", icon_color: "{% from 'panel.jinja' import PLAYER %}{{ '#4CAF50' if is_state(PLAYER, 'playing') else '#7A7A7A' }}", sub_color: "#F48FB1", sub: Music, label: "{% from 'panel.jinja' import PLAYER %}{{ {'playing': 'Playing', 'paused': 'Paused'}.get(states(PLAYER), 'Off') }}"}
+      bar1_r: {icon: mdi_skip_next_48, icon_color: "#F48FB1", sub_color: "#F48FB1", sub: Title, label: Next}
+      bar2_l: {icon: mdi_volume_minus_48, icon_color: "#F48FB1", sub_color: "#F48FB1", sub: Volume, label: Down}
+      bar2_r: {icon: mdi_volume_plus_48, icon_color: "#F48FB1", sub_color: "#F48FB1", sub: Volume, label: Up}
+
+  # ------------------------------------------------------------------------------------- leaving
+  # What is still on or open. The front door is left out: you are about to go through it.
+  - id: leaving
+    name: Leaving
+    main:
+      widgets:
+        - {id: t, type: label, align: top_left, x: 6, y: 4, size: 14, color: "#FFC800", text: Leaving}
+        - {id: title, type: label, align: top_left, x: 6, y: 20, size: 28, color: "{{ (state_attr('sensor.panel_leaving', 'data') or {}).get('color', '#FFFFFF') }}", text: "{{ (state_attr('sensor.panel_leaving', 'data') or {}).get('title', '–') }}"}
+        - {id: line, type: divider, align: top_mid, y: 54, w: 308}
+        - {id: r0n, type: label, align: top_left, x: 6, y: 60, size: 16, color: "#FFC800", text: Lights}
+        - {id: r0v, type: label, align: top_right, x: 6, y: 60, size: 16, color: "{{ ((state_attr('sensor.panel_leaving', 'data') or {}).get('rows') or {}).get('lights', {}).get('color', '#FFFFFF') }}", text: "{{ ((state_attr('sensor.panel_leaving', 'data') or {}).get('rows') or {}).get('lights', {}).get('text', '–') }}"}
+        - {id: r1n, type: label, align: top_left, x: 6, y: 93, size: 16, color: "#FFC800", text: Music}
+        - {id: r1v, type: label, align: top_right, x: 6, y: 93, size: 16, color: "{{ ((state_attr('sensor.panel_leaving', 'data') or {}).get('rows') or {}).get('music', {}).get('color', '#FFFFFF') }}", text: "{{ ((state_attr('sensor.panel_leaving', 'data') or {}).get('rows') or {}).get('music', {}).get('text', '–') }}"}
+        - {id: r2n, type: label, align: top_left, x: 6, y: 126, size: 16, color: "#FFC800", text: Doors}
+        - {id: r2v, type: label, align: top_right, x: 6, y: 126, size: 16, color: "{{ ((state_attr('sensor.panel_leaving', 'data') or {}).get('rows') or {}).get('doors', {}).get('color', '#FFFFFF') }}", text: "{{ ((state_attr('sensor.panel_leaving', 'data') or {}).get('rows') or {}).get('doors', {}).get('text', '–') }}"}
+        - {id: r3n, type: label, align: top_left, x: 6, y: 159, size: 16, color: "#FFC800", text: Appliances}
+        - {id: r3v, type: label, align: top_right, x: 6, y: 159, size: 16, color: "{{ ((state_attr('sensor.panel_leaving', 'data') or {}).get('rows') or {}).get('appliances', {}).get('color', '#FFFFFF') }}", text: "{{ ((state_attr('sensor.panel_leaving', 'data') or {}).get('rows') or {}).get('appliances', {}).get('text', '–') }}"}
+        - {id: r4n, type: label, align: top_left, x: 6, y: 192, size: 16, color: "#FFC800", text: Alarm}
+        - {id: r4v, type: label, align: top_right, x: 6, y: 192, size: 16, color: "{{ ((state_attr('sensor.panel_leaving', 'data') or {}).get('rows') or {}).get('alarm', {}).get('color', '#FFFFFF') }}", text: "{{ ((state_attr('sensor.panel_leaving', 'data') or {}).get('rows') or {}).get('alarm', {}).get('text', '–') }}"}
+    bars:
+      bar1_l: {icon: "mdi_lightbulb_{{ 'on' if (state_attr('sensor.panel_leaving', 'data') or {}).get('lights', 0) > 0 else 'off' }}_48", icon_color: "{{ '#FFC800' if (state_attr('sensor.panel_leaving', 'data') or {}).get('lights', 0) > 0 else '#7A7A7A' }}", sub_color: "#FFC800", sub: Lights, label: "{% set n = (state_attr('sensor.panel_leaving', 'data') or {}).get('lights', 0) %}{{ n ~ ' on' if n else 'Off' }}"}
+      bar1_r: {icon: "mdi_garage_{% from 'panel.jinja' import GARAGE %}{{ 'variant' if is_state(GARAGE, 'closed') else 'open_variant' }}_48", icon_color: "{% from 'panel.jinja' import GARAGE %}{{ '#4CAF50' if is_state(GARAGE, 'closed') else '#F44336' }}", sub_color: "#FFC800", sub: Garage, label: "{% from 'panel.jinja' import GARAGE %}{{ states(GARAGE) | capitalize }}"}
+      bar2_l: {icon: "mdi_music{{ '' if (state_attr('sensor.panel_leaving', 'data') or {}).get('music', 0) > 0 else '_off' }}_48", icon_color: "{{ '#FFC800' if (state_attr('sensor.panel_leaving', 'data') or {}).get('music', 0) > 0 else '#7A7A7A' }}", sub_color: "#FFC800", sub: Music, label: "{{ 'Playing' if (state_attr('sensor.panel_leaving', 'data') or {}).get('music', 0) > 0 else 'Off' }}"}
+      bar2_r: {icon: mdi_power_48, icon_color: "{% set d = state_attr('sensor.panel_leaving', 'data') or {} %}{{ '#FF6D00' if d.get('lights', 0) + d.get('music', 0) > 0 else '#7A7A7A' }}", sub_color: "#FFC800", sub: All off, label: "{% set d = state_attr('sensor.panel_leaving', 'data') or {} %}{% set n = d.get('lights', 0) + d.get('music', 0) %}{{ n ~ ' on' if n else 'Off' }}"}
+
+# LED number -> template returning "#RRGGBB" (empty = off), with `blink` or `pulse` if wanted.
+# Per bar: left front, left back, right front, right back; bar 1 = 0–3, bar 2 = 4–7.
+leds_dynamic:
+  1: "{{ '' if states('sensor.panel_calendar') in ['nothing due', 'unknown', 'unavailable'] else '#FF6D00' }}"
+  2: "{% from 'panel.jinja' import alert_led, GARAGE %}{{ alert_led(GARAGE, 'closed') if state_attr('sensor.buttonplus_hall', 'page') in ['home', 'leaving'] else '' }}"
+  4: "{% from 'panel.jinja' import alert_led, LOCK %}{{ alert_led(LOCK, 'locked') if is_state_attr('sensor.buttonplus_hall', 'page', 'home') else '' }}"
+  5: "{% from 'panel.jinja' import DOORS %}{{ '#FF0000 blink' if is_state(DOORS[0][1], 'on') else '' }}"

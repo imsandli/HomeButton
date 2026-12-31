@@ -8,30 +8,41 @@ integration: the layout is a YAML file with templates, and there is no MQTT.
 The vendor firmware stays on the panel. This firmware is installed next to it, and one service
 call switches back.
 
-![Five example pages: home, weather, power prices, heating, solar](docs/screenshots/pages.png)
+![Six pages: home, weather, waste, power, music, leaving](docs/screenshots/example-pages.png)
 
-These pages are drawn by the firmware's own UI code in the simulator, from the demo layout in
-[server/demo/](server/demo/). Each picture shows the large display and the four key displays
-of a panel with two bars.
+**These six pages are ready to use:** [server/example/](server/example/) has the layout, the
+sensors and the automations, and you enter your own entities in one file. The pictures show an
+invented house, drawn by the firmware's own UI code in the simulator. Each one shows the large
+display and the four key displays of a panel with two bars.
+
+## What you can do with it
+
+**A key can choose what the large display shows.** On the weather page each key stands for one
+view; the key whose view is up has a blue background. One helper in Home Assistant holds the
+view, the firmware needs no change for it.
+
+![Weather page with rain, wind, UV index and temperature](docs/screenshots/example-weather.png)
+
+**Waste collection.** An overview with a reminder, the next dates of one type, and five weeks at a
+glance. A long press says that the bins are outside.
+
+![Waste page: overview, dates of one type, five weeks](docs/screenshots/example-bins.png)
+
+| Power: consumers now, use per hour | Leaving: what is still on or open |
+|---|---|
+| ![Power page with both views](docs/screenshots/example-power.png) | ![Leaving page before and after](docs/screenshots/example-leaving.png) |
+
+| Music with the album cover | Power prices | Solar | Without the server |
+|---|---|---|---|
+| ![Music page with an album cover](docs/screenshots/example-music.png) | ![Power price page](docs/screenshots/power.png) | ![Solar page](docs/screenshots/solar.png) | ![Home page with the keys marked offline](docs/screenshots/offline.png) |
+
+The price and solar pages are from [server/demo/](server/demo/), a layout with fixed values to
+copy ideas from. Without the server a key switches nothing in the house, so after 20 s the key
+displays say so and the dot at the bottom right turns red; paging still works.
 
 Captions and resting icons take the colour of their page (gold, blue for weather, violet for
 power), values are white, and a state has the same colour everywhere: green in order, orange
 needs attention, red a problem. A key shows the state of what it switches, not a command.
-
-**A key can choose what the large display shows.** On the weather page each key stands for one
-view; the key whose view is up has a blue background. The layout does this with templates and
-one helper in Home Assistant, the firmware needs no change for it.
-
-| Rain forecast | Wind, after a press on its key |
-|---|---|
-| ![Weather page with the rain forecast, the rain key highlighted](docs/screenshots/weather.png) | ![Weather page with the wind forecast, the wind key highlighted](docs/screenshots/weather-wind.png) |
-
-| Power prices | Solar | Without the server |
-|---|---|---|
-| ![Power price page](docs/screenshots/power.png) | ![Solar page](docs/screenshots/solar.png) | ![Home page with the keys marked offline](docs/screenshots/offline.png) |
-
-Without the server a key switches nothing in the house, so after 20 s the key displays say so
-and the dot at the bottom right turns red; paging still works.
 
 **Other panel sizes.** The firmware finds its bars at start, so the same layout file serves a
 panel with no bar, one, two or three; entries for a bar that is not there are ignored. Drawn by
@@ -61,6 +72,7 @@ the simulator (`tools/simulate.py --bars=N`); only two bars have run on real har
 | Brightness | set through MQTT lights | the panel dims by its own clock and brightens on a key press, also without the server |
 | LEDs | per page, or through MQTT lights | from templates, with `blink` and `pulse` run by the panel |
 | Without the server | the last values stay | the keys are marked "offline" |
+| Album cover | from Studio | fetched, shrunk and sent by Home Assistant while the page is open |
 | Failed update | — | the panel reconnects by itself, or restarts if a download stops moving |
 | Updates | from Studio | an update entity in Home Assistant offers this repository's releases |
 
@@ -91,8 +103,8 @@ Everything about installing and using it is in **[server/README.md](server/READM
 
 1. Read the panel's flash and keep the backup.
 2. Flash the three files from the latest release (or build them yourself, below).
-3. Install the integration from `server/buttonplus_panel/` and write a layout, starting from
-   `server/example-layout.yaml`.
+3. Install the integration from `server/buttonplus_panel/` and write a layout: start with the ready-made
+   pages in [server/example/](server/example/), or small with `server/example-layout.yaml`.
 4. Give the panel its WiFi, the server address and its token over USB serial.
 
 ## Repository layout
@@ -104,12 +116,15 @@ Everything about installing and using it is in **[server/README.md](server/READM
 │   └── partitions_v1_dual.csv   partition table for dual boot on V1
 ├── server/
 │   ├── buttonplus_panel/   the Home Assistant integration (copy of the one in use)
-│   ├── example-layout.yaml
-│   ├── demo/               the layout behind the screenshots, with fixed values
+│   ├── example/            six ready-to-use pages: layout, sensors, automations
+│   ├── example-layout.yaml a small layout to start from
+│   ├── demo/               more page ideas (prices, heating, solar), with fixed values
 │   └── README.md           installation, layout file, services, dual boot, updates
 ├── sim/                    the firmware's UI code built for the host (simulator)
 ├── tools/
 │   ├── simulate.py         render a layout export to PNG, with memory figures
+│   ├── render_example.py   test server/example/ in a throwaway Home Assistant, draw its pictures
+│   ├── example_house/      the invented house for that test
 │   ├── fake_panel.py       plays a panel, to test the integration without hardware
 │   ├── test_server_core.py tests of the layout and screenshot code
 │   ├── test_server_panel.py    tests of what is sent to the panel, and in which order
@@ -151,7 +166,7 @@ screenshot chunks, `device.boot_original`) are described in the headers under `f
 ## Memory on a V1 board
 
 **In short:** no bar, one bar and two bars are fine. Three bars need a larger drawing pool and
-light pages, and are not safe with pages as full as the weather page shown above.
+light pages, and are not safe with pages as full as the weather page of the demo layout.
 
 A V1 has about 120–140 KB of free internal RAM after start and no PSRAM. With the split layout the
 panel holds a 3 KB skeleton plus the visible page (21–38 KB in our layout); with a TLS connection

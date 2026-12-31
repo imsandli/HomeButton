@@ -31,6 +31,9 @@ Assistant installation; `tools/sync_server.sh <config folder>` refreshes the cop
 
 ## Install
 
+The whole installation step by step, with flashing, is in the [main README](../README.md#install).
+This is the Home Assistant part with all options.
+
 1. Copy `server/buttonplus_panel/` to `<config>/custom_components/buttonplus_panel/`.
 2. Put a layout file into the config folder, for example `buttonplus/panel.yaml`
    (start from `server/example-layout.yaml`, or take the six ready-made pages in

@@ -8,6 +8,10 @@ integration: the layout is a YAML file with templates, and there is no MQTT.
 The vendor firmware stays on the panel. This firmware is installed next to it, and one service
 call switches back.
 
+**[Install it](#install)** · [Ready-made pages](server/example/README.md) ·
+[Write a layout](server/README.md#layout-file) · [All documentation](#documentation) ·
+[Releases](https://github.com/imsandli/HomeButton/releases)
+
 ![Six pages: home, weather, waste, power, music, leaving](docs/screenshots/example-pages.png)
 
 **These six pages are ready to use:** [server/example/](server/example/) has the layout, the
@@ -58,6 +62,93 @@ the simulator (`tools/simulate.py --bars=N`); only two bars have run on real har
 > light pages and the larger pool, or a V2 board. Figures and how they were measured:
 > [Memory on a V1 board](#memory-on-a-v1-board).
 
+## Install
+
+You need a Button+ **V1**, a USB cable to the panel for the first installation, Home Assistant, and
+a computer with Python. Later updates go over the network. **Not for a V2 board:** the released
+image is for V1 only.
+
+The order matters: Home Assistant creates the token that the panel gets in the last step.
+
+**1. Get the tools and the files.** Clone or download this repository, download the files of the
+[latest release](https://github.com/imsandli/HomeButton/releases/latest), and install the flash tool:
+
+```bash
+pip install esptool
+```
+
+**2. Back up the panel and check it.** Keep the backup: it is the way back if something goes wrong.
+
+```bash
+esptool --chip esp32s3 read-mac                            # note the MAC for step 4
+esptool --chip esp32s3 read-flash 0 0x1000000 backup.bin   # the whole flash, takes a while
+python3 tools/check_vendor_slot.py backup.bin              # run in this repository
+```
+
+Go on only if the last command says `app0`. Otherwise, or if your vendor firmware is not 3.1.7, read
+[Prebuilt firmware](server/README.md#prebuilt-firmware-v1-dual-boot) first: the partition table
+has to match your panel.
+
+**3. Flash the three files** from the release:
+
+```bash
+esptool --chip esp32s3 write-flash 0x8000 partition-table.bin 0xa000 otadata-app1.bin 0x210000 homebutton.bin
+```
+
+> Use exactly these addresses. The command that `idf.py` prints after a build of your own writes
+> to 0x10000 and overwrites the vendor firmware.
+
+**4. Set up Home Assistant.** Copy `server/buttonplus_panel/` to
+`<config>/custom_components/buttonplus_panel/`, and `server/example-layout.yaml` to
+`<config>/buttonplus/panel.yaml`. Add this to `configuration.yaml` and restart Home Assistant:
+
+```yaml
+buttonplus_panel:
+  panels:
+    - name: hall
+      mac: aabbccddeeff            # the panel's MAC, without colons
+      layout: buttonplus/panel.yaml
+```
+
+**5. Connect the panel.** Home Assistant has now written a token for the panel to
+`<config>/.storage/buttonplus_panel`. Open the panel's USB port (the name differs per computer) ...
+
+```bash
+python3 -m serial.tools.miniterm /dev/ttyACM0 115200       # comes with esptool
+```
+
+... and paste this as one line, with your values, then press Enter:
+
+```json
+{"cmd": "provision", "ssid": "…", "pass": "…", "name": "hall", "ws_url": "ws://<home-assistant>:8123/api/buttonplus_panel/ws", "ws_token": "…"}
+```
+
+The panel answers `"status":"ok"`, restarts and shows the layout. `sensor.buttonplus_hall` is then
+`connected`. If Home Assistant is behind a TLS proxy, use `wss://` and its host name.
+
+**6. Make it yours.** Take the [six ready-made pages](server/example/README.md) or
+[write your own layout](server/README.md#layout-file).
+
+**Back to the vendor firmware:** call the service `buttonplus_panel.boot_original`, or hold the
+CONFIG button for 10 s. Returning to this firmware needs USB; see
+[Dual boot](server/README.md#dual-boot-next-to-the-vendor-firmware-v1-16-mb-flash).
+To put the panel back exactly as it was, write the backup:
+`esptool --chip esp32s3 write-flash 0 backup.bin`.
+
+## Documentation
+
+| You want to | Read |
+|---|---|
+| use the ready-made pages | [server/example/README.md](server/example/README.md) |
+| write or change a layout: widgets, keys, LEDs, brightness | [Layout file](server/README.md#layout-file) |
+| know the services, sensors and events in Home Assistant | [What Home Assistant gets](server/README.md#what-home-assistant-gets) |
+| see a layout without the panel | [Simulator](server/README.md#looking-at-a-layout-without-the-panel) |
+| update the firmware over the network | [Firmware updates](server/README.md#firmware-updates-over-the-network) |
+| understand flashing and dual boot | [Prebuilt firmware](server/README.md#prebuilt-firmware-v1-dual-boot), [Dual boot](server/README.md#dual-boot-next-to-the-vendor-firmware-v1-16-mb-flash) |
+| build the firmware yourself | [Building the firmware](#building-the-firmware) |
+| know how much fits on a page | [Memory on a V1 board](#memory-on-a-v1-board) |
+| look up pinouts, widget schema and messages | [Specification](docs/homebutton_studio_whitepaper.md) |
+
 ## What is different from upstream
 
 | | Upstream HomeButton | This fork |
@@ -96,16 +187,6 @@ HomeButton Studio, upstream's visual editor and Home Assistant add-on, is not pa
 the vendor firmware. For Studio, use [upstream](https://github.com/balk77/HomeButton).
 
 Like upstream, this code was written with AI and tested by a human on the hardware above.
-
-## Getting started
-
-Everything about installing and using it is in **[server/README.md](server/README.md)**:
-
-1. Read the panel's flash and keep the backup.
-2. Flash the three files from the latest release (or build them yourself, below).
-3. Install the integration from `server/buttonplus_panel/` and write a layout: start with the ready-made
-   pages in [server/example/](server/example/), or small with `server/example-layout.yaml`.
-4. Give the panel its WiFi, the server address and its token over USB serial.
 
 ## Repository layout
 

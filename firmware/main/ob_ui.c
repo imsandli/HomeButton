@@ -698,6 +698,17 @@ static const char *media_state_display_text(const char *state)
     }
 }
 
+#define COVER_RADIUS 6
+
+/* Rounds the picture itself. clip_corner on the box would draw the corner rows
+ * through an ARGB8888 layer, and blending into one is compiled out
+ * (CONFIG_LV_DRAW_SW_SUPPORT_ARGB8888=n): those rows would stay empty.
+ * An A8 icon has nothing to round and keeps LVGL's plain mask path. */
+static void set_cover_radius(lv_obj_t *img, lv_color_format_t cf)
+{
+    lv_obj_set_style_radius(img, cf == LV_COLOR_FORMAT_A8 ? 0 : COVER_RADIUS, 0);
+}
+
 static void update_media_player_cover(tracked_widget_t *tw)
 {
     if (tw == NULL || tw->cover_box == NULL) {
@@ -718,6 +729,7 @@ static void update_media_player_cover(tracked_widget_t *tw)
     if (dsc != NULL && tw->cover_img != NULL) {
         lv_image_set_src(tw->cover_img, dsc);
         apply_image_recolor_for_dsc(tw->cover_img, dsc, tw->icon_color);
+        set_cover_radius(tw->cover_img, dsc->header.cf);
         lv_obj_set_hidden(tw->cover_img, false);
         if (tw->cover_placeholder != NULL) {
             lv_obj_set_hidden(tw->cover_placeholder, true);
@@ -744,6 +756,7 @@ static void update_media_player_cover(tracked_widget_t *tw)
         snprintf(cover_src, sizeof(cover_src), "O:%s/%s.bin", OB_FS_ICONS_DIR, tw->cover_asset_id);
         lv_image_cache_drop(cover_src);
         lv_image_set_src(tw->cover_img, cover_src);
+        set_cover_radius(tw->cover_img, cover_cf);
         if (cover_cf == LV_COLOR_FORMAT_A8) {
             lv_obj_set_style_image_recolor(tw->cover_img, tw->icon_color, 0);
             lv_obj_set_style_image_recolor_opa(tw->cover_img, LV_OPA_COVER, 0);
@@ -1286,8 +1299,7 @@ static void create_widget_on_parent(lv_obj_t *parent, bool is_global, const cJSO
         lv_obj_t *cover_box = lv_obj_create(box);
         lv_obj_remove_style_all(cover_box);
         lv_obj_set_size(cover_box, csz, csz);
-        lv_obj_set_style_radius(cover_box, 6, 0);
-        lv_obj_set_style_clip_corner(cover_box, true, 0);
+        lv_obj_set_style_radius(cover_box, COVER_RADIUS, 0);
         lv_obj_set_style_bg_opa(cover_box, LV_OPA_COVER, 0);
         lv_obj_set_style_bg_color(cover_box, lv_color_hex(0x1E293B), 0);
 

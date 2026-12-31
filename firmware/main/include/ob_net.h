@@ -17,6 +17,11 @@ extern "C" {
 esp_err_t ob_net_start(const ob_provision_cfg_t *prov_cfg, const ob_mcp_topology_t *topology);
 
 /**
+ * @brief Set the time zone the server sent last, from NVS. Call before the UI and dimming start.
+ */
+void ob_net_restore_timezone(void);
+
+/**
  * @brief Snapshot current network status for the GPIO9 info modal.
  */
 void ob_net_get_status(char *ip_out, size_t ip_sz, int *rssi_out, bool *is_eth_out, bool *ws_connected_out);

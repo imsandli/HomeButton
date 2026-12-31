@@ -83,6 +83,7 @@ endpoint and the firmware download need no Home Assistant login; the token is th
   LEDs to `led_idle_scale` (factor 0…1); a key press makes it bright at once. With `dim_from_h`
   and `dim_to_h` (hours of the panel's clock, for example 22 and 6) it dims only between them.
   The clock comes from the server; a panel that has not reached it since power-on stays bright.
+  The time zone is stored, so the hours stay right when the panel restarts without the server.
 - `brightness_dynamic` with `main`, `bars` and `leds` takes templates, for a level that depends
   on something in Home Assistant. It replaces the resting level while the server is connected;
   a key press still brightens for `idle_timeout_s`. Two minutes without the server and the

@@ -40,6 +40,7 @@ static const char *TAG = "ob_net";
 
 #define WIFI_CONNECTED_BIT BIT0
 #define NVS_MQTT_NAMESPACE "ob_mqtt"
+#define NVS_CLOCK_NAMESPACE "ob_clock"
 #define WS_MAX_RX_FRAME    (256 * 1024)
 
 #define OB_ETH_MOSI_GPIO   11
@@ -141,6 +142,45 @@ static bool load_mqtt_creds_nvs(char *host, size_t host_sz, int *port, char *use
     nvs_close(h);
     *port = (int)p;
     return (e1 == ESP_OK && host[0] != '\0');
+}
+
+/* The system time survives a restart without power loss, the time zone does not. It is stored so
+ * the clock and the dimming hours are right after a restart while the server is away. */
+void ob_net_restore_timezone(void)
+{
+    nvs_handle_t h;
+    if (nvs_open_from_partition(CONFIG_OB_NVS_PARTITION, NVS_CLOCK_NAMESPACE, NVS_READONLY, &h) != ESP_OK) {
+        return;
+    }
+    char tz[64] = {0};
+    size_t len = sizeof(tz);
+    if (nvs_get_str(h, "tz", tz, &len) == ESP_OK && tz[0] != '\0') {
+        setenv("TZ", tz, 1);
+        tzset();
+    }
+    nvs_close(h);
+}
+
+static void set_timezone(const char *tz)
+{
+    const char *now = getenv("TZ");
+    if (now != NULL && strcmp(now, tz) == 0) {
+        return; /* the welcome is repeated regularly: write to flash only on a change */
+    }
+    setenv("TZ", tz, 1);
+    tzset();
+    nvs_handle_t h;
+    esp_err_t err = nvs_open_from_partition(CONFIG_OB_NVS_PARTITION, NVS_CLOCK_NAMESPACE, NVS_READWRITE, &h);
+    if (err == ESP_OK) {
+        err = nvs_set_str(h, "tz", tz);
+        if (err == ESP_OK) {
+            err = nvs_commit(h);
+        }
+        nvs_close(h);
+    }
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "Time zone not stored: %s", esp_err_to_name(err));
+    }
 }
 
 static void publish_light_state(bool is_main)
@@ -547,8 +587,7 @@ static void handle_ws_text_frame(const char *text, size_t len)
         }
         const cJSON *tz_j = cJSON_GetObjectItemCaseSensitive(payload, "tz");
         if (cJSON_IsString(tz_j) && tz_j->valuestring != NULL) {
-            setenv("TZ", tz_j->valuestring, 1);
-            tzset();
+            set_timezone(tz_j->valuestring);
         }
         const cJSON *mqtt_j = cJSON_GetObjectItemCaseSensitive(payload, "mqtt");
         if (cJSON_IsObject(mqtt_j)) {

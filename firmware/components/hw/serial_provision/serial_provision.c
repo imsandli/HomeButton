@@ -109,9 +109,9 @@ esp_err_t serial_provision_save_nvs(const ob_provision_cfg_t *cfg)
 
 esp_err_t serial_provision_clear_nvs(void)
 {
-    static const char *const namespaces[2] = {OB_PROV_NVS_NAMESPACE, "ob_mqtt"};
+    static const char *const namespaces[3] = {OB_PROV_NVS_NAMESPACE, "ob_mqtt", "ob_clock"};
     esp_err_t last_err = ESP_OK;
-    for (int i = 0; i < 2; i++) {
+    for (int i = 0; i < 3; i++) {
         nvs_handle_t handle;
         esp_err_t err = nvs_open_from_partition(CONFIG_OB_NVS_PARTITION, namespaces[i], NVS_READWRITE, &handle);
         if (err == ESP_OK) {
@@ -124,7 +124,7 @@ esp_err_t serial_provision_clear_nvs(void)
             last_err = err;
         }
     }
-    ESP_LOGW(TAG, "Cleared provisioning & MQTT NVS namespaces (err=%s)", esp_err_to_name(last_err));
+    ESP_LOGW(TAG, "Cleared provisioning, MQTT & clock NVS namespaces (err=%s)", esp_err_to_name(last_err));
     return last_err;
 }
 

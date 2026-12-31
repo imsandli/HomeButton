@@ -450,6 +450,7 @@ void app_main(void)
     }
     ESP_ERROR_CHECK(ret);
     ob_health_init();
+    ob_net_restore_timezone();
 
     ESP_ERROR_CHECK(ob_config_init());
     ESP_ERROR_CHECK(ob_storage_init());

@@ -4,7 +4,7 @@ Changes in HallKeys, the firmware for Button+ V1 panels. The firmware files are 
 [Releases page](https://github.com/imsandli/HallKeys/releases). How to update:
 [server/README.md](server/README.md#updating).
 
-## v0.9.0 (not released yet)
+## v0.9.0 (2026-12-31)
 
 **The project is now called HallKeys** (before: HomeButton, like the original project). Nothing has to be
 changed in an installation: the integration is still `buttonplus_panel`, the image `homebutton.bin`.

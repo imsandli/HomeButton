@@ -3,9 +3,9 @@
 Without Home Assistant imports, so it can be tested on its own. The format is the firmware's
 (`global` + `pages`, each with `main.widgets`, `bars`, `buttons`, `leds`), with two additions:
 
-- Any text may be a Home Assistant template. When its result changes, only that value goes to
-  the panel as a ui.patch. What hangs directly on a widget or a bar can change
-  (value, label, unit, text, icon, icon_color, bars, draw, sub, bg …).
+- Any text on a widget or a bar may be a Home Assistant template (value, label, unit, text,
+  icon, icon_color, bars, draw, sub, bg …). When its result changes, only that value goes to
+  the panel as a ui.patch. Elsewhere the panel cannot change a value, so a template is refused.
 - `leds_dynamic`: LED number → template returning "#RRGGBB" (empty = off), optionally followed by
   an effect the panel runs itself: "#FF0000 blink" (0.5 s on, 0.5 s off) or "#FF0000 pulse".
 - `brightness_dynamic`: `main`, `bars` (backlight in percent) and `leds` (factor 0…1) as templates,
@@ -125,7 +125,15 @@ class Layout:
 
         n_global = 0
         for name, layer in self._layers():
-            widgets = (layer.get("main") or {}).get("widgets") or []
+            main = layer.get("main") or {}
+            if not isinstance(main, dict):
+                raise LayoutError(f"{name}: main must be a mapping")
+            fixed = {k: v for k, v in layer.items() if k not in ("main", "bars")}
+            fixed.update({f"main.{k}": v for k, v in main.items() if k != "widgets"})
+            for key, value in fixed.items():
+                if _templates_in(value):
+                    raise LayoutError(f"{name}: a template works only on a widget or a bar, not in {key}")
+            widgets = main.get("widgets") or []
             if not isinstance(widgets, list):
                 raise LayoutError(f"{name}: main.widgets must be a list")
             ids: set[str] = set()
@@ -215,14 +223,14 @@ class Layout:
         rendered = {}
         for name, layer in self._layers():
             out = _render({k: v for k, v in layer.items() if k not in ("main", "bars")}, lookup)
-            if "main" in layer:
+            if layer.get("main"):
                 main = _render({k: v for k, v in layer["main"].items() if k != "widgets"}, lookup)
                 main["widgets"] = [
                     {k: _render_key(k, v, lookup) for k, v in w.items()}
                     for w in (layer["main"].get("widgets") or [])
                 ]
                 out["main"] = main
-            if "bars" in layer:
+            if layer.get("bars"):
                 out["bars"] = {
                     slot: None if cfg is None else {k: _render_key(k, v, lookup) for k, v in cfg.items()}
                     for slot, cfg in layer["bars"].items()
@@ -295,9 +303,13 @@ class Layout:
             payload[str(number)] = " ".join(part for part in found.groups() if part) if found else "#000000"
         return {"v": 1, "type": "ui.leds", "payload": payload}
 
-    def brightness_message(self, lookup: Lookup) -> dict | None:
-        """ui.brightness with what brightness_dynamic gives; a value that is not a number is left out."""
-        payload: dict[str, float | int] = {}
+    def brightness_message(self, lookup: Lookup, full: bool = False) -> dict | None:
+        """ui.brightness with what brightness_dynamic gives; a value that is not a number is left out.
+
+        Full send (connection, new layout): the levels without a value too, as null. Otherwise a
+        level removed from the layout stays in force until the panel restarts.
+        """
+        payload: dict[str, float | int | None] = dict.fromkeys(BRIGHTNESS_KEYS) if full else {}
         for key, tpl in self.brightness.items():
             try:
                 number = float(lookup(tpl) if is_template(tpl) else tpl)

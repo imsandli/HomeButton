@@ -2,7 +2,7 @@
 
 The panel connects by WebSocket to /api/buttonplus_panel/ws and identifies itself with MAC and
 token. It receives its layout (ui.config) and afterwards only changed values (ui.patch). The
-layout is a YAML file in the config folder; any text may be a template (layout.py).
+layout is a YAML file in the config folder; texts on widgets and bars may be templates (layout.py).
 
     buttonplus_panel:
       ota_base_url: https://ha.example.org       # only for firmware updates
@@ -115,6 +115,10 @@ class Panel:
         self._dirty_leds: list[int] = []
         self._dirty_brightness = False
         self._flush_handle: asyncio.TimerHandle | None = None
+        # Held while values are taken from the templates and sent. Without it a change during a
+        # layout send overtakes the layout and is then overwritten by the older value in it.
+        # A new one per connection, so a dead connection cannot hold up the next one.
+        self._send_lock = asyncio.Lock()
         self._shot: Screenshot | None = None
         self._shot_done: asyncio.Event | None = None
         self.firmware: tuple[str, bytes] | None = None  # (sha256, content) of the update in progress
@@ -139,6 +143,7 @@ class Panel:
             return
         self.layout_error = None
         self.layout = layout
+        self._clear_dirty()  # they belong to the old layout
         if self._untrack:
             self._untrack.async_remove()
             self._untrack = None
@@ -176,28 +181,51 @@ class Panel:
             if value == self._values.get(text):
                 continue
             self._values[text] = value
+            if self.ws is None:
+                continue  # the panel gets all current values when it connects
             self._dirty_slots.extend(self.layout.slots_for(text))
             self._dirty_leds.extend(self.layout.led_numbers_for(text))
             self._dirty_brightness = self._dirty_brightness or self.layout.is_brightness(text)
-        if (self._dirty_slots or self._dirty_leds or self._dirty_brightness) and self._flush_handle is None and self.ws is not None:
+        if (self._dirty_slots or self._dirty_leds or self._dirty_brightness) and self._flush_handle is None:
             self._flush_handle = self.hass.loop.call_later(PATCH_DEBOUNCE, self._flush)
 
     @callback
     def _flush(self) -> None:
         self._flush_handle = None
-        slots, self._dirty_slots = self._dirty_slots, []
-        leds, self._dirty_leds = self._dirty_leds, []
-        brightness, self._dirty_brightness = self._dirty_brightness, False
-        if self.layout is None or self.ws is None:
-            return
-        messages = self.layout.patch_messages(self._wanted(slots), self._lookup)
-        led_message = self.layout.led_message(self._lookup, list(dict.fromkeys(leds))) if leds else None
-        if led_message:
-            messages.append(led_message)
-        brightness_message = self.layout.brightness_message(self._lookup) if brightness else None
-        if brightness_message:
-            messages.append(brightness_message)
-        self.hass.async_create_task(self._async_send_all(messages))
+        self.hass.async_create_task(self._async_flush())
+
+    def _clear_dirty(self) -> None:
+        self._dirty_slots = []
+        self._dirty_leds = []
+        self._dirty_brightness = False
+
+    async def _async_flush(self) -> None:
+        """Send what has changed, with the values of the moment it is sent."""
+        lock = self._send_lock
+        async with lock:
+            if lock is not self._send_lock:
+                return  # a new connection came meanwhile and gets everything on its own
+            slots, leds, brightness = self._dirty_slots, self._dirty_leds, self._dirty_brightness
+            self._clear_dirty()
+            if self.layout is None or self.ws is None:
+                return
+            messages = self.layout.patch_messages(self._wanted(slots), self._lookup)
+            led_message = self.layout.led_message(self._lookup, list(dict.fromkeys(leds))) if leds else None
+            if led_message:
+                messages.append(led_message)
+            brightness_message = self.layout.brightness_message(self._lookup) if brightness else None
+            if brightness_message:
+                messages.append(brightness_message)
+            await self._async_send_all(messages)
+
+    async def _async_send_page(self, page: str) -> None:
+        """Send the current values of a page that has just become visible."""
+        lock = self._send_lock
+        async with lock:
+            if lock is not self._send_lock:
+                return  # a new connection came meanwhile and gets everything on its own
+            if self.layout is not None and self.active_page == page:
+                await self._async_send_all(self.layout.patch_messages(self.layout.slots_of_page(page), self._lookup))
 
     def _wanted(self, slots: list[Slot]) -> list[Slot]:
         """With a split layout only values of the visible page and the global ones."""
@@ -217,11 +245,12 @@ class Panel:
             _LOGGER.debug("%s: sending failed: %s", self.name, err)
 
     async def _async_send_all(self, messages: list[dict]) -> None:
-        """Send messages; icons the panel does not have yet go first."""
+        """Send messages; icons the panel does not have yet go first. Stops when the connection changes."""
+        ws, device_icons = self.ws, self._device_icons
         for asset_id in icons.ids_in(messages):
-            if asset_id in self._device_icons:
+            if asset_id in device_icons:
                 continue
-            self._device_icons.add(asset_id)  # also on an error: do not retry on every change
+            device_icons.add(asset_id)  # also on an error: do not retry on every change
             cache: dict[str, bytes] = self.hass.data[DOMAIN_ICONS]
             try:
                 if asset_id not in cache:
@@ -229,13 +258,16 @@ class Panel:
             except (icons.IconError, OSError, ValueError) as err:
                 _LOGGER.warning("%s: icon %s is not available: %s", self.name, asset_id, err)
                 continue
-            ws = self.ws
+            if self.ws is not ws:
+                return
             if ws is not None and not ws.closed:
                 try:
                     await ws.send_bytes(cache[asset_id])
                 except (ConnectionError, RuntimeError):
                     return
         for message in messages:
+            if self.ws is not ws:
+                return
             await self._async_send(message)
 
     async def _async_welcome(self, sync_required: bool) -> None:
@@ -249,35 +281,38 @@ class Panel:
 
     async def _async_sync(self, device_rev: int | None) -> None:
         """Send the layout when the panel has a different one, otherwise only the current values."""
-        layout = self.layout
-        if layout is None:
-            return
-        if device_rev != layout.rev:
+        lock = self._send_lock
+        async with lock:
+            if lock is not self._send_lock:
+                return  # a new connection came meanwhile and gets everything on its own
+            layout = self.layout
+            if layout is None:
+                return
             try:
-                if self.split:
-                    await self._async_send_all(layout.split_messages(self._lookup))
+                if device_rev == layout.rev:
+                    messages = layout.patch_messages(self._wanted(list(layout.slots)), self._lookup)
+                elif self.split:
+                    messages = layout.split_messages(self._lookup)
                 else:
-                    await self._async_send_all([layout.config_message(self._lookup)])
+                    messages = [layout.config_message(self._lookup)]
             except LayoutError as err:
                 self.layout_error = str(err)
                 _LOGGER.error("%s: %s", self.name, err)
                 self._notify()
                 return
-            _LOGGER.info("%s: layout rev %s sent (the panel had %s)", self.name, layout.rev, device_rev)
-        else:
-            await self._async_send_all(layout.patch_messages(self._wanted(list(layout.slots)), self._lookup))
-        led_message = layout.led_message(self._lookup)
-        if led_message:
-            await self._async_send(led_message)
-        brightness_message = layout.brightness_message(self._lookup)
-        if brightness_message:
-            await self._async_send(brightness_message)
+            messages.append(layout.led_message(self._lookup))
+            messages.append(layout.brightness_message(self._lookup, full=True))
+            await self._async_send_all(messages)
+            if device_rev != layout.rev:
+                _LOGGER.info("%s: layout rev %s sent (the panel had %s)", self.name, layout.rev, device_rev)
 
     async def async_handle(self, ws: web.WebSocketResponse, hello: dict) -> None:
         """Runs as long as the panel is connected."""
         if self.ws is not None and not self.ws.closed:
             await self.ws.close()
         self.ws = ws
+        self._send_lock = asyncio.Lock()
+        self._clear_dirty()  # the sync below sends all values
         self.connected_since = time.time()
         self.info = {k: v for k, v in hello.items() if k not in ("token", "cached_icons", "mcp_addrs")}
         self.split = hello.get("split_pages") is True
@@ -342,8 +377,7 @@ class Panel:
             # only when the panel already has the current layout; otherwise one is on its way anyway
             if self.split and layout is not None and payload.get("config_rev") == layout.rev:
                 self.active_page = page
-                messages = layout.patch_messages(layout.slots_of_page(page), self._lookup)
-                self.hass.async_create_task(self._async_send_all(messages))
+                self.hass.async_create_task(self._async_send_page(page))
         elif kind == "device.health":
             self.info.update(payload)
             self._notify()

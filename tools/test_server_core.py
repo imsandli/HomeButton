@@ -1,5 +1,6 @@
 import sys, json, struct
 import os; sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'server', 'buttonplus_panel'))
+from icons import ids_in
 from layout import Layout, LayoutError, Slot
 from screenshot import Screenshot
 from PIL import Image
@@ -71,6 +72,23 @@ bad_layout(lambda r: r["global"]["buttons"].update(left={}), "a key is called")
 bad_layout(lambda r: r.update(leds_dynamic={"13": "x"}), "LED")
 bad_layout(lambda r: r.update(extra=1), "unknown keys")
 bad_layout(lambda r: r["pages"][0]["main"]["widgets"].extend({"id": f"w{i}", "type": "label"} for i in range(48)), "at most")
+bad_layout(lambda r: r["pages"][0].update(main="x"), "main must be a mapping")
+# the panel can change values on widgets and bars only
+bad_layout(lambda r: r["pages"][0].update(name="{{ t }}"), "not in name")
+bad_layout(lambda r: r["pages"][0]["main"].update(bg="{{ t }}"), "not in main.bg")
+bad_layout(lambda r: r["global"].update(brightness={"main": "{{ t }}"}), "not in brightness")
+# keys left empty in the YAML
+empty = Layout({"global": None, "pages": [{"id": "a", "bars": None, "main": None}, {"id": "b", "main": {"widgets": None}}]})
+assert [m["type"] for m in empty.split_messages(look)] == ["ui.page_data", "ui.page_data", "ui.config"]
+# brightness: a full send clears the levels that are not set
+dim = Layout({**raw, "brightness_dynamic": {"main": "{{ t }}"}})
+assert dim.brightness_message(look)["payload"] == {"main": 3}
+assert dim.brightness_message(look, full=True)["payload"] == {"main": 3, "bars": None, "leds": None}
+assert L.brightness_message(look) is None
+assert L.brightness_message(look, full=True)["payload"] == {"main": None, "bars": None, "leds": None}
+# icons, with the ones per state of a media player
+assert ids_in({"icon": "a", "alt_icons": ["b", {"icon": "c", "color": "#fff"}], "state_icons": {"playing": "d", "paused": "e"},
+               "label": "x"}) == ["a", "b", "c", "d", "e"]
 big = json.loads(json.dumps(raw)); big["pages"][1]["main"]["widgets"][0]["text"] = "x" * 210000
 try: Layout(big).config_message(look); raise AssertionError
 except LayoutError as e: assert "at most" in str(e)

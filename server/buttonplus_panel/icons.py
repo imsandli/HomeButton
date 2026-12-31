@@ -241,7 +241,7 @@ def ids_in(tree) -> list[str]:
     def walk(node, key=""):
         if isinstance(node, dict):
             for k, v in node.items():
-                walk(v, k)
+                walk(v, key if key == "state_icons" else k)  # state → icon name
         elif isinstance(node, list):
             for v in node:
                 walk(v, key)

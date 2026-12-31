@@ -201,7 +201,7 @@ and keeps its own settings and files in flash that the vendor leaves unused
 Every release on this repo's GitHub **Releases** page carries the firmware built for a V1 board
 (no PSRAM) in the dual-boot layout above, with a `SHA256SUMS` file. It is built by
 `.github/workflows/release-firmware.yaml` from the tagged source; tags look like
-`v0.3.0-imsandli.1`, and the image reports its tag as its version. Upstream's own images, the
+`v0.9.0`, and the image reports its tag as its version. Upstream's own images, the
 ones HomeButton Studio flashes, are a different thing: they replace the vendor firmware.
 
 | File | Write to |
@@ -276,7 +276,7 @@ copy: later changes in [example/](example/) don't reach you by themselves.
 | Feature | Needs firmware |
 |---|---|
 | Installed version shown in the update entity | `v0.3.0-imsandli.3` |
-| Complete album covers, "offline" mark, time zone kept after a restart | the release after `v0.3.0-imsandli.4` |
+| Complete album covers, "offline" mark, time zone kept after a restart | `v0.9.0` |
 
 ## Tested on
 

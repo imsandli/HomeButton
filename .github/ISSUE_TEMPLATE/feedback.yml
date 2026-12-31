@@ -29,6 +29,6 @@ body:
     attributes:
       label: Your panel
       description: Board, number of bars and firmware version, if it matters here.
-      placeholder: V1, 2 bars, v0.3.0-imsandli.4
+      placeholder: V1, 2 bars, v0.9.0
     validations:
       required: false

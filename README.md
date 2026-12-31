@@ -253,7 +253,7 @@ tools/make_flash_package.py out/      # partition table, boot selector, image
 ```
 
 Releases are built the same way by `.github/workflows/release-firmware.yaml` when a tag like
-`v0.3.0-imsandli.1` is pushed.
+`v0.9.0` is pushed.
 
 `sdkconfig.defaults.v1` selects the dual-boot layout (`CONFIG_OB_KEEP_VENDOR_APP`). The V2
 profile (`sdkconfig.defaults.v2`) is upstream's and replaces the vendor firmware.

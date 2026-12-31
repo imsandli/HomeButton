@@ -1,11 +1,11 @@
 # Builds the V1 dual-boot firmware and attaches it to a GitHub release.
-# Runs for tags like v0.3.0-imsandli.1 (the image then reports that tag as its version),
+# Runs for tags like v0.9.0 (the image then reports that tag as its version),
 # or by hand from the Actions tab (files are kept as a build artifact only).
 name: Release firmware (V1, dual boot)
 
 on:
   push:
-    tags: ["v*-imsandli.*"]
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
   workflow_dispatch:
 
 permissions:

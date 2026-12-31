@@ -1,7 +1,7 @@
 {
   "domain": "buttonplus_panel",
   "name": "Button+ Panel (HallKeys firmware)",
-  "version": "0.1.0",
+  "version": "0.9.0",
   "documentation": "https://github.com/imsandli/HallKeys",
   "dependencies": ["http"],
   "codeowners": [],

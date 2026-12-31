@@ -4,10 +4,11 @@ Changes in HallKeys, the firmware for Button+ V1 panels. The firmware files are 
 [Releases page](https://github.com/imsandli/HallKeys/releases). How to update:
 [server/README.md](server/README.md#updating).
 
-## Next release (not released yet)
+## v0.9.0 (not released yet)
 
 **The project is now called HallKeys** (before: HomeButton, like the original project). Nothing has to be
 changed in an installation: the integration is still `buttonplus_panel`, the image `homebutton.bin`.
+From here on HallKeys has version numbers of its own, without `-imsandli`; the integration has the same number.
 
 **Changed: MQTT is gone.** The firmware no longer speaks MQTT, and nothing in this fork needed it.
 Key presses, LEDs and brightness go through the integration. If you used the MQTT entities of the

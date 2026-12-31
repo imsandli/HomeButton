@@ -111,8 +111,6 @@ buttonplus_panel:
       layout: buttonplus/panel.yaml
 ```
 
-Outside Central Europe, also set the [time zone](server/README.md#time-zone).
-
 **5. Connect the panel.** Home Assistant has now written a token for the panel to
 `<config>/.storage/buttonplus_panel`. Open the panel's USB port (the name differs per computer) ...
 
@@ -145,7 +143,7 @@ To put the panel back exactly as it was, write the backup:
 | use the ready-made pages | [server/example/README.md](server/example/README.md) |
 | write or change a layout: templates, LEDs, brightness | [Layout file](server/README.md#layout-file) |
 | look up a widget, its settings, or what a key can do | [Widgets and keys](server/WIDGETS.md) |
-| set the time zone and other options | [Options](server/README.md#time-zone) |
+| set another time zone or other options | [Options](server/README.md#time-zone) |
 | solve a problem | [Troubleshooting](server/TROUBLESHOOTING.md) |
 | know the services, sensors and events in Home Assistant | [What Home Assistant gets](server/README.md#what-home-assistant-gets) |
 | see a layout without the panel | [Simulator](server/README.md#looking-at-a-layout-without-the-panel) |
@@ -224,6 +222,7 @@ Like upstream, this code was written with AI and tested by a human on the hardwa
 │   ├── test_server_core.py tests of the layout and screenshot code
 │   ├── test_server_panel.py    tests of what is sent to the panel, and in which order
 │   ├── test_server_cover.py    tests of the album covers
+│   ├── test_server_timezone.py tests of the time zone rules
 │   ├── check_vendor_slot.py    tells from a backup which slot the vendor firmware runs from
 │   ├── export_layout.py    prepare a layout with fixed values for the simulator
 │   ├── make_flash_package.py   collect the three files for the first flash

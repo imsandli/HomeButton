@@ -39,7 +39,8 @@ import voluptuous as vol
 
 from homeassistant.components import media_player
 from homeassistant.components.http import HomeAssistantView
-from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse, callback
+from homeassistant.const import EVENT_CORE_CONFIG_UPDATE
+from homeassistant.core import Event, HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse, callback
 from homeassistant.exceptions import HomeAssistantError, TemplateError
 from homeassistant.helpers import config_validation as cv, discovery
 from homeassistant.helpers.dispatcher import async_dispatcher_send
@@ -51,6 +52,7 @@ from homeassistant.util.yaml import load_yaml
 from . import covers, icons
 from .layout import Cover, Layout, LayoutError, Slot, is_template
 from .screenshot import Screenshot
+from .timezone import posix_tz
 
 DOMAIN = "buttonplus_panel"
 DOMAIN_ICONS = "buttonplus_panel_icons"  # rasterised icons, for all panels
@@ -58,7 +60,7 @@ EVENT_BUTTON = "buttonplus_panel_button"
 SIGNAL_UPDATE = "buttonplus_panel_update_{}"
 DOMAIN_CONF = "buttonplus_panel_conf"
 DEFAULT_REPO = "imsandli/HomeButton"  # the fork this integration belongs to
-DEFAULT_TZ = "CET-1CEST,M3.5.0,M10.5.0/3"  # the firmware wants the POSIX notation
+DEFAULT_TZ = "CET-1CEST,M3.5.0,M10.5.0/3"  # only if Home Assistant's zone has no POSIX rule
 HELLO_TIMEOUT = 10
 PATCH_DEBOUNCE = 0.2
 WELCOME_EVERY = 6 * 3600  # resets the panel's clock
@@ -85,7 +87,8 @@ CONFIG_SCHEMA = vol.Schema(
                 vol.Optional("ota_base_url"): cv.url,
                 # "" switches the update entity off (no request to GitHub at all)
                 vol.Optional("firmware_repo", default=DEFAULT_REPO): vol.Any("", cv.matches_regex(r"^[\w.-]+/[\w.-]+$")),
-                vol.Optional("tz_posix", default=DEFAULT_TZ): cv.string,
+                # without it: Home Assistant's own time zone
+                vol.Optional("tz_posix"): cv.string,
                 vol.Required("panels"): vol.All(cv.ensure_list, [PANEL_SCHEMA]),
             }
         )
@@ -608,15 +611,24 @@ class FirmwareView(HomeAssistantView):
         return response
 
 
+async def _async_timezone(hass: HomeAssistant) -> str:
+    """Home Assistant's time zone in the firmware's notation."""
+    rule = await hass.async_add_executor_job(posix_tz, hass.config.time_zone)
+    if rule is None:
+        _LOGGER.warning("no rule for the time zone %s, the panels use Central European time; set tz_posix", hass.config.time_zone)
+    return rule or DEFAULT_TZ
+
+
 async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     conf = config[DOMAIN]
+    tz = conf.get("tz_posix") or await _async_timezone(hass)
     store: Store = Store(hass, 1, DOMAIN)
     stored = await store.async_load() or {}
     tokens: dict[str, str] = stored.get("tokens", {})
     panels: dict[str, Panel] = {}
     for panel_conf in conf["panels"]:
         token = tokens.setdefault(panel_conf["mac"], secrets.token_hex(24))
-        panels[panel_conf["name"]] = Panel(hass, panel_conf, token, conf["tz_posix"])
+        panels[panel_conf["name"]] = Panel(hass, panel_conf, token, tz)
     await store.async_save({"tokens": tokens})
     hass.data[DOMAIN] = panels
     hass.data[DOMAIN_CONF] = conf
@@ -624,6 +636,17 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
 
     for panel in panels.values():
         await panel.async_load_layout()
+    if not conf.get("tz_posix"):
+
+        async def config_changed(event: Event) -> None:
+            """The time zone was changed in Home Assistant's settings."""
+            new = await _async_timezone(hass)
+            for panel in panels.values():
+                if panel.tz != new:
+                    panel.tz = new
+                    await panel._async_welcome(sync_required=False)
+
+        hass.bus.async_listen(EVENT_CORE_CONFIG_UPDATE, config_changed)
     hass.http.register_view(PanelSocketView(panels))
     hass.http.register_view(FirmwareView(panels))
 

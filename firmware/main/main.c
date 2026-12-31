@@ -204,7 +204,11 @@ static void build_status_modal_body(char *buf, size_t buf_sz, int secs_left)
              "HW: %s Disp:%s LED:%s Bars:%u\n"
              "%s\n"
              "RAM: %uKB  PSRAM: %uKB\n"
+#if CONFIG_OB_KEEP_VENDOR_APP
+             "(closes in %ds | hold 10s: original FW)",
+#else
              "(closes in %ds | hold 10s reset)",
+#endif
              net_line,
              s_boot_mac_colon,
              ws_ok ? "Connected" : "Offline",
@@ -316,7 +320,7 @@ static void config_button_task(void *arg)
             } else if (now_ms - last_refresh_ms >= 1000) {
                 last_refresh_ms = now_ms;
                 int secs_left = (int)((modal_close_ms - now_ms + 999) / 1000);
-                char body[256];
+                char body[320];
                 build_status_modal_body(body, sizeof(body), secs_left);
                 ob_ui_post_info_modal(true, "HomeButton Status", body);
             }

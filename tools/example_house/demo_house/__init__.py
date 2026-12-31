@@ -235,6 +235,12 @@ async def _play_empty(hass) -> None:
         await hass.async_block_till_done()
     wrong = [text for text, value in panel._values.items() if value == "?"]
     assert not wrong, f"templates with an error: {wrong}"
+    # the panel follows Home Assistant's time zone
+    assert panel.tz == "UTC0", panel.tz
+    await hass.config.async_update(time_zone="America/New_York")
+    await asyncio.sleep(0.5)
+    await hass.async_block_till_done()
+    assert panel.tz == "EST5EDT,M3.2.0,M11.1.0", panel.tz
     answer = await hass.services.async_call("buttonplus_panel", "export", {"panel": "hall"}, blocking=True, return_response=True)
     assert not answer["missing_icons"], answer
     await hass.async_add_executor_job(shutil.copytree, answer["path"], hass.config.path("exports", "empty"))

@@ -15,6 +15,7 @@ original HomeButton, move those automations to the event `buttonplus_panel_butto
 - Album covers in the `media_player` widget: Home Assistant fetches, shrinks and sends them.
 - Six [ready-made pages](server/example/README.md) with sensors and automations.
 - `tools/check_vendor_slot.py` tells from the backup whether the first flash is safe.
+- The panel takes the time zone from Home Assistant; `tz_posix` is needed only for another one.
 - The panel remembers its time zone, so the clock is right after a restart without the server.
 - Documentation: installation step by step, [widgets and keys](server/WIDGETS.md),
   [troubleshooting](server/TROUBLESHOOTING.md).
@@ -24,6 +25,7 @@ original HomeButton, move those automations to the event `buttonplus_panel_butto
 - The keys are now marked "offline" when the server is gone.
 - LEDs that a page sets keep their colour after the panel reconnects.
 - With `wake_consumes_press`, key presses are no longer lost when the panel is already bright.
+- The status screen says that holding CONFIG for 10 s starts the original firmware, not "reset".
 - The first and last six rows of an album cover are drawn.
 - Old pages are deleted only after the new layout is stored, so a power cut does no harm.
 - Integration: a change during a layout send is no longer lost or overwritten by an older value, and

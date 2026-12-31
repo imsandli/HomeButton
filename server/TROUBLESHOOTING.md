@@ -13,9 +13,10 @@
       custom_components.buttonplus_panel: debug
   ```
 
-> **CONFIG button:** short press = status. Held for 10 s it starts the vendor firmware, even though
-> the status screen says "reset". Held for 3 s **while the panel starts**, it deletes WiFi, server
-> address, token and layout; you then repeat step 5 of the [installation](../README.md#install).
+> **CONFIG button:** short press = status. Held for 10 s it starts the vendor firmware
+> (up to `v0.3.0-imsandli.4` the status screen wrongly calls that "reset"). Held for 3 s **while the
+> panel starts**, it deletes WiFi, server address, token and layout; you then repeat step 5 of the
+> [installation](../README.md#install).
 
 ## The panel does not connect
 
@@ -44,7 +45,7 @@
 
 | What you see | Cause and remedy |
 |---|---|
-| The clock is wrong by hours, or it dims at the wrong time | Set `tz_posix`, see [Time zone](README.md#time-zone) |
+| The clock is wrong by hours, or it dims at the wrong time | Check the time zone in Home Assistant (Settings, System, General), see [Time zone](README.md#time-zone) |
 | It never dims | Without `dim_from_h` and `dim_to_h` it dims all day after `idle_timeout_s`; with them only between those hours, and only once the panel has got the time from the server |
 | Keys say "offline" | No link to the server for 20 s. Paging still works |
 | A key does nothing | Listen to the event `buttonplus_panel_button` (Developer tools, Events) and press it. If the event comes, the automation is the problem: compare `panel`, `page`, `slot` and `gesture` |

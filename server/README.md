@@ -67,27 +67,18 @@ endpoint and the firmware download need no Home Assistant login; the token is th
 | Key | Meaning |
 |---|---|
 | `panels` | required: a list with `name` (small letters, digits, underscores), `mac` and `layout` |
-| `tz_posix` | time zone of the panels, see below. Default: Central Europe |
+| `tz_posix` | another time zone than Home Assistant's, see below |
 | `ota_base_url` | address under which the panel reaches Home Assistant, for firmware updates |
 | `firmware_repo` | where the update entity looks for releases; `""` switches it off |
 
 ### Time zone
 
-The panel shows the clock and dims by itself, so it has to know its time zone. **It does not take it
-from Home Assistant:** without `tz_posix` it uses Central European time. The value is in POSIX
-notation, with the rules for daylight saving time:
+The panel shows the clock and dims by itself, so it has to know its time zone. It gets the one set
+in Home Assistant (Settings, System, General), also when you change it there.
 
-| Region | `tz_posix` |
-|---|---|
-| Central Europe (default) | `CET-1CEST,M3.5.0,M10.5.0/3` |
-| United Kingdom, Ireland, Portugal | `GMT0BST,M3.5.0/1,M10.5.0` |
-| Finland, Greece, Baltic states | `EET-2EEST,M3.5.0/3,M10.5.0/4` |
-| New York | `EST5EDT,M3.2.0,M11.1.0` |
-| Los Angeles | `PST8PDT,M3.2.0,M11.1.0` |
-| Sydney | `AEST-10AEDT,M10.1.0,M4.1.0/3` |
-
-For any other zone, the last line of its file on a Linux system has it:
-`tail -n 1 /usr/share/zoneinfo/Asia/Tokyo`. Write the value in quotes and restart Home Assistant.
+`tz_posix` sets another one, in POSIX notation with the rules for daylight saving time, for example
+`"EST5EDT,M3.2.0,M11.1.0"` for New York. The last line of a zone's file on a Linux system has it:
+`tail -n 1 /usr/share/zoneinfo/America/New_York`.
 
 ## Layout file
 
@@ -165,8 +156,9 @@ And `update.buttonplus_<name>_firmware`, see "Firmware updates over the network"
 `tools/simulate.py` renders an export with the firmware's real UI code, built for the host
 (`sim/`), and reports how much memory each page needs. Set `HA_CONFIG` to the Home Assistant
 config folder and `PANEL` to the panel's name. `tools/fake_panel.py` stands in for a panel to test the server, and
-`tools/test_server_core.py`, `test_server_panel.py` and `test_server_cover.py` test the layout,
-the sending and the covers without Home Assistant.
+`tools/test_server_core.py`, `test_server_panel.py`, `test_server_cover.py` and
+`test_server_timezone.py` test the layout, the sending, the covers and the time zones without Home
+Assistant.
 
 `tools/simulate.py --page=ID` draws a single page. `tools/render_example.py` tests the ready-made
 pages in [example/](example/) in a throwaway Home Assistant and draws their pictures.

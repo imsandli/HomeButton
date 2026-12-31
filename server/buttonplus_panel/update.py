@@ -29,7 +29,8 @@ from . import DOMAIN, DOMAIN_CONF, SIGNAL_UPDATE, Panel
 
 _LOGGER = logging.getLogger(__name__)
 CHECK_EVERY = timedelta(hours=6)
-IMAGE = "homebutton.bin"  # the release's image for a V1 board in the dual-boot layout
+# the old project name stays: installed versions look for it in a release
+IMAGE = "homebutton.bin"  # the image for a V1 board in the dual-boot layout
 CHECKSUMS = "SHA256SUMS"
 BOARD = "v1"
 MIN_RSSI = -75  # two downloads stalled at -78 dBm
@@ -115,7 +116,7 @@ class PanelFirmware(UpdateEntity):
         self._attr_name = f"Button+ {panel.name} firmware"
         self._attr_unique_id = f"buttonplus_panel_{panel.mac}_firmware"
         self.entity_id = f"update.buttonplus_{panel.name}_firmware"
-        self._attr_title = f"HomeButton ({release.repo})"
+        self._attr_title = f"HallKeys ({release.repo})"
 
     async def async_added_to_hass(self) -> None:
         self.async_on_remove(

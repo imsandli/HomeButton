@@ -3,7 +3,8 @@
 **Look here first**
 
 - **On the panel:** a short press on the CONFIG button shows its network, MAC, firmware version and
-  the server link for a few seconds. "Studio: Connected" there means connected to Home Assistant.
+  the server link for a few seconds. "Server: Connected" there means connected to Home Assistant
+  (up to `v0.3.0-imsandli.4` it says "Studio").
 - **In Home Assistant:** `sensor.buttonplus_<name>` with its attributes (signal, memory, last
   restart, `layout_error`), and the log. For more detail, add this and restart:
 
@@ -73,5 +74,5 @@ The old firmware keeps running, and `ota_error` says where it stopped. Most ofte
 
 ## Report a problem
 
-[Open an issue](https://github.com/imsandli/HomeButton/issues/new/choose). The form asks for what is
+[Open an issue](https://github.com/imsandli/HallKeys/issues/new/choose). The form asks for what is
 needed. **Remove tokens, WiFi passwords and private data** from logs, layouts and screenshots first.

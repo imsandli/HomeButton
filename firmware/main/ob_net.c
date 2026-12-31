@@ -448,7 +448,7 @@ static void ws_event_handler(void *arg, esp_event_base_t base, int32_t event_id,
 
     switch ((esp_websocket_event_id_t)event_id) {
     case WEBSOCKET_EVENT_CONNECTED:
-        ESP_LOGI(TAG, "Connected to HomeButton Studio WS");
+        ESP_LOGI(TAG, "Connected to server WS");
         send_device_hello();
         break;
 
@@ -842,11 +842,11 @@ static void net_core0_task(void *arg)
         snprintf(ws_url, sizeof(ws_url), "%s", s_prov.ws_url);
         ESP_LOGI(TAG, "Using provisioned NVS ws_url: %s", ws_url);
     } else if (resolve_mdns_ws_url(ws_url, sizeof(ws_url))) {
-        ESP_LOGI(TAG, "Discovered Studio via mDNS: %s", ws_url);
+        ESP_LOGI(TAG, "Discovered server via mDNS: %s", ws_url);
     }
 
     if (ws_url[0] != '\0') {
-        ESP_LOGI(TAG, "Starting Studio WS client (free_internal=%u)",
+        ESP_LOGI(TAG, "Starting server WS client (free_internal=%u)",
                  (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
         esp_websocket_client_config_t ws_cfg = {
             .uri = ws_url,
@@ -1115,10 +1115,10 @@ void ob_net_ws_pause(bool pause)
         return;
     }
     if (pause) {
-        ESP_LOGI(TAG, "Closing Studio WS for a firmware download");
+        ESP_LOGI(TAG, "Closing server WS for a firmware download");
         esp_websocket_client_stop(s_ws);
     } else {
-        ESP_LOGI(TAG, "Reopening Studio WS");
+        ESP_LOGI(TAG, "Reopening server WS");
         esp_websocket_client_start(s_ws);
     }
 }

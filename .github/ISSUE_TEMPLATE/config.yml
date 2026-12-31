@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
   - name: Troubleshooting
-    url: https://github.com/imsandli/HomeButton/blob/main/server/TROUBLESHOOTING.md
+    url: https://github.com/imsandli/HallKeys/blob/main/server/TROUBLESHOOTING.md
     about: Common problems and their remedies. Please look here first.
   - name: HomeButton Studio, or the original HomeButton firmware
     url: https://github.com/balk77/HomeButton/issues
-    about: Studio is not part of this fork. Please ask there.
+    about: They are not part of HallKeys. Please ask there.

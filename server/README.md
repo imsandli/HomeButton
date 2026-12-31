@@ -1,6 +1,6 @@
 # Home Assistant server for the panel (`buttonplus_panel`)
 
-This fork runs a Button+ V1 panel (ESP32-S3, no PSRAM) without HomeButton Studio. A small Home
+HallKeys runs a Button+ V1 panel (ESP32-S3, no PSRAM) without HomeButton Studio. A small Home
 Assistant integration takes Studio's place: it holds the layout as a YAML file, renders the
 templates in it and sends the panel only the values that change. MQTT is not used.
 

@@ -1,4 +1,4 @@
-"""Button+ Panel: server for a Button+ running the HomeButton firmware fork.
+"""Button+ Panel: server for a Button+ V1 running the HallKeys firmware.
 
 The panel connects by WebSocket to /api/buttonplus_panel/ws and identifies itself with MAC and
 token. It receives its layout (ui.config) and afterwards only changed values (ui.patch). The
@@ -59,7 +59,7 @@ DOMAIN_ICONS = "buttonplus_panel_icons"  # rasterised icons, for all panels
 EVENT_BUTTON = "buttonplus_panel_button"
 SIGNAL_UPDATE = "buttonplus_panel_update_{}"
 DOMAIN_CONF = "buttonplus_panel_conf"
-DEFAULT_REPO = "imsandli/HomeButton"  # the fork this integration belongs to
+DEFAULT_REPO = "imsandli/HallKeys"  # the project this integration belongs to
 DEFAULT_TZ = "CET-1CEST,M3.5.0,M10.5.0/3"  # only if Home Assistant's zone has no POSIX rule
 HELLO_TIMEOUT = 10
 PATCH_DEBOUNCE = 0.2

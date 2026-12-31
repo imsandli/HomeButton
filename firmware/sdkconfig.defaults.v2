@@ -1,4 +1,4 @@
-# HomeButton V2 (ESP32-S3, Octal PSRAM) Hardware Profile
+# Button+ V2 (ESP32-S3, Octal PSRAM) Hardware Profile
 CONFIG_SPIRAM=y
 CONFIG_SPIRAM_MODE_OCT=y
 CONFIG_SPIRAM_SPEED_80M=y

@@ -1,19 +1,20 @@
-# HomeButton — Workspace Rules
+# HallKeys — Workspace Rules
 
 Follow the full system specification in @docs/homebutton_studio_whitepaper.md (v1.3) as the single source of truth for hardware pins, protocols, schemas, and architecture.
 
 ## 1. Non-Negotiable Hardware & Naming Invariants
-- **Project Naming:** In the firmware (code, comments, mDNS services, UI text) the project is `HomeButton` / `homebutton`; do not name it "Button+" or "buttonplus" there. Exceptions:
+- **Project Naming:** The project is `HallKeys`, a firmware for Button+ V1 panels; do not name the project itself "Button+" or "buttonplus". `HomeButton` means the upstream project. Exceptions:
+  - Technical names keep `homebutton`: the image `homebutton.bin` (installed versions look for it in a release), the CMake project, log tags and the mDNS service.
   - The Home Assistant integration is called `buttonplus_panel`, with its entities, events, services and URLs. Do not rename it: existing installations depend on the names.
   - "Button+" means the vendor's hardware and its original firmware, and may be used for those anywhere.
 - **Server:** The server is the Home Assistant integration in `server/buttonplus_panel/`. Upstream's HomeButton Studio add-on is not part of this fork; do not add code or documentation that needs it.
 - **No Runtime GPIO37 Probing:** Never probe or toggle `GPIO37` at runtime. Toggling `GPIO37` on an Octal-PSRAM V2 board corrupts the PSRAM bus. Board variants (`V1` vs `V2`) must be selected strictly via compile-time Kconfig profiles (`sdkconfig.defaults.v1` and `sdkconfig.defaults.v2`).
 - **Verified Revision-Specific Pin & Bus Mapping:**
-  - **HomeButton V1 (No PSRAM):**
+  - **Button+ V1 (No PSRAM):**
     - Shared SPI: `CLK=GPIO36`, `MOSI=GPIO35`, `DC=GPIO37`, Dummy `CS=GPIO38`.
     - MCP23008 I2C (`0x20`–`0x23`, `400 kHz`): `SDA=GPIO47`, `SCL=GPIO48`.
     - STS35 Temp I2C (`0x4A`): `SDA=GPIO1`, `SCL=GPIO2`.
-  - **HomeButton V2 (Octal PSRAM):**
+  - **Button+ V2 (Octal PSRAM):**
     - Shared SPI: `CLK=GPIO6`, `MOSI=GPIO5`, `DC=GPIO7`, Dummy `CS=GPIO38`.
     - MCP23008 I2C (`0x20`–`0x23`, `400 kHz`): `SDA=GPIO1`, `SCL=GPIO2`.
     - STS35 Temp I2C (`0x4A`): `SDA=GPIO47`, `SCL=GPIO48`.

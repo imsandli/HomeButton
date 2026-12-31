@@ -1,9 +1,18 @@
-# HomeButton for Button+ V1, served from Home Assistant
+<img src="docs/logo.svg" width="96" alt="">
 
-A fork of [balk77/HomeButton](https://github.com/balk77/HomeButton), the open-source firmware for
-[Button+™](https://button.plus) panels. It adds what a Button+ **V1** (ESP32-S3 without PSRAM)
-needs to run many pages reliably, and it replaces HomeButton Studio with a small Home Assistant
-integration: the layout is a YAML file with templates, and there is no MQTT.
+# HallKeys: firmware for Button+ V1
+
+**Your home. One press away.**
+
+Open-source firmware for [Button+™](https://button.plus) **V1** panels, with native Home Assistant
+integration. The layout is a YAML file with templates; there is no MQTT and no extra server.
+
+> **Only for the Button+ V1** (ESP32-S3 without PSRAM). Do not flash it onto a V2.
+> HallKeys is an independent project and not connected with the maker of Button+.
+
+HallKeys is a fork of [balk77/HomeButton](https://github.com/balk77/HomeButton) and was called
+HomeButton until `v0.3.0-imsandli.4`. It adds what a V1 needs to run many pages reliably, and a small
+Home Assistant integration takes the place of HomeButton Studio.
 
 The vendor firmware stays on the panel. This firmware is installed next to it, and one service
 call switches back.
@@ -11,7 +20,7 @@ call switches back.
 **[Install it](#install)** · [Ready-made pages](server/example/README.md) ·
 [Write a layout](server/README.md#layout-file) · [Troubleshooting](server/TROUBLESHOOTING.md) ·
 [All documentation](#documentation) · [Changelog](CHANGELOG.md) ·
-[Releases](https://github.com/imsandli/HomeButton/releases)
+[Releases](https://github.com/imsandli/HallKeys/releases)
 
 ![Six pages: home, weather, waste, power, music, leaving](docs/screenshots/example-pages.png)
 
@@ -72,7 +81,7 @@ image is for V1 only.
 The order matters: Home Assistant creates the token that the panel gets in the last step.
 
 **1. Get the tools and the files.** Clone or download this repository, download the files of the
-[latest release](https://github.com/imsandli/HomeButton/releases/latest), and install the flash tool:
+[latest release](https://github.com/imsandli/HallKeys/releases/latest), and install the flash tool:
 
 ```bash
 pip install esptool
@@ -155,12 +164,12 @@ To put the panel back exactly as it was, write the backup:
 | look up pinouts, widget schema and messages | [Specification](docs/homebutton_studio_whitepaper.md) |
 
 **Feedback is welcome**, also a short "it works on my panel":
-[open an issue](https://github.com/imsandli/HomeButton/issues/new/choose). For problems there is a
+[open an issue](https://github.com/imsandli/HallKeys/issues/new/choose). For problems there is a
 form that asks for the right details; please leave out tokens and private data.
 
 ## What is different from upstream
 
-| | Upstream HomeButton | This fork |
+| | Upstream HomeButton | HallKeys |
 |---|---|---|
 | Server | HomeButton Studio add-on, visual editor | Home Assistant integration `buttonplus_panel`, YAML layout |
 | Home Assistant link | WebSocket + MQTT discovery | WebSocket only; key presses arrive as an event |

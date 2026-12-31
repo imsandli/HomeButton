@@ -43,7 +43,7 @@ jobs:
         with:
           files: dist/*
           body: |
-            Firmware for a Button+ V1 (no PSRAM), installed next to the vendor firmware.
+            HallKeys: firmware for a Button+ **V1** (no PSRAM; not for a V2), installed next to the vendor firmware.
 
             | File | Write to |
             |---|---|

@@ -1,8 +1,8 @@
 {
   "domain": "buttonplus_panel",
-  "name": "Button+ Panel (HomeButton firmware)",
+  "name": "Button+ Panel (HallKeys firmware)",
   "version": "0.1.0",
-  "documentation": "https://github.com/balk77/HomeButton",
+  "documentation": "https://github.com/imsandli/HallKeys",
   "dependencies": ["http"],
   "codeowners": [],
   "requirements": [],

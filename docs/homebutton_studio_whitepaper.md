@@ -1,24 +1,24 @@
 ---
-title: "HomeButton: Architectural White Paper & System Specification"
-project: "HomeButton"
+title: "HallKeys: Architectural White Paper & System Specification"
+project: "HallKeys"
 server: "Home Assistant integration buttonplus_panel"
 version: "1.3.0"
 status: "Verified V2 Hardware Pinout + Typography + Media Player Spec"
 target_hardware:
-  - "HomeButton V1 (ESP32-S3, No PSRAM, SPI CLK=36/MOSI=35/DC=37, MCP I2C=47/48)"
-  - "HomeButton V2 (ESP32-S3, Octal PSRAM, SPI CLK=6/MOSI=5/DC=7, MCP I2C=1/2)"
+  - "Button+ V1 (ESP32-S3, No PSRAM, SPI CLK=36/MOSI=35/DC=37, MCP I2C=47/48)"
+  - "Button+ V2 (ESP32-S3, Octal PSRAM, SPI CLK=6/MOSI=5/DC=7, MCP I2C=1/2)"
 target_platform: "Home Assistant (custom integration, any installation type)"
 ---
 
-# HomeButton: Architectural White Paper & System Specification
+# HallKeys: Architectural White Paper & System Specification
 
-This is upstream's specification, adapted to this fork. The server here is the Home Assistant integration `buttonplus_panel`. Upstream's HomeButton Studio add-on is not part of the fork; the file keeps its name so that upstream's changes still merge.
+This is the specification of the upstream project HomeButton, adapted to HallKeys. The server here is the Home Assistant integration `buttonplus_panel`. Upstream's HomeButton Studio add-on is not part of the fork; the file keeps its name so that upstream's changes still merge.
 
 ## 1. Executive Problem Statement & Design Goals
 
 ESPHome provides rapid initial bring-up for ESP32 hardware, but using it as a rich multi-display UI framework introduces severe operational friction: every layout adjustment, font tweak, icon addition, or graph threshold change requires recompiling C++ firmware and reflashing the microcontroller.
 
-**HomeButton** eliminates compile-and-flash iteration cycles by splitting the system into two decoupled tiers:
+**HallKeys** eliminates compile-and-flash iteration cycles by splitting the system into two decoupled tiers:
 
 1. **Static Hardware-Driver Firmware (ESP32-S3):** Flashed once per board revision (`homebutton-v1.bin` or `homebutton-v2.bin`). It auto-discovers attached bar modules at boot, manages shared SPI/I2C bus arbitration, renders hardware-accelerated LVGL 9 primitives, caches assets in LittleFS flash, and handles local tactile feedback.
 2. **Server (Home Assistant integration `buttonplus_panel`):** Runs inside Home Assistant. It reads the layout from a YAML file, renders the Home Assistant templates in it, sends the panel the layout and afterwards only the values that change, and rasterizes Material Design icons on demand. Key presses reach Home Assistant as events.
@@ -29,7 +29,7 @@ ESPHome provides rapid initial bring-up for ESP32 hardware, but using it as a ri
 
 ### Critical V1 vs. V2 Pin Mapping (Verified from Working V2 Config)
 
-| Subsystem | HomeButton V1 (`sdkconfig.defaults.v1`) | HomeButton V2 (`sdkconfig.defaults.v2`) | Engineering Rationale |
+| Subsystem | Button+ V1 (`sdkconfig.defaults.v1`) | Button+ V2 (`sdkconfig.defaults.v2`) | Engineering Rationale |
 | :--- | :--- | :--- | :--- |
 | **PSRAM** | None (`512 KB` internal SRAM only) | **Octal PSRAM (`8 MB`)** | `GPIO35–37` are reserved internally for Octal PSRAM on V2 modules. |
 | **SPI `CLK` / `MOSI` / `DC`** | `CLK=36`, `MOSI=35`, `DC=37` | **`CLK=6`, `MOSI=5`, `DC=7`** | **Critical:** Using `GPIO35/36` on V2 prevents SPI signals from reaching the LCDs. |
@@ -56,7 +56,7 @@ Each MCP23008 uses `Pin 5` (`0x20`) = Main/Left CS, `Pin 1` (`0x02`) = Right CS,
 ```text
 ┌────────────────────┐                                              ┌─────────────────────┐
 │                    │    btn.event, device.health, screenshots     │                     │
-│  HomeButton ESP32  │ ───────────────────────────────────────────▶ │        Server       │
+│   HallKeys ESP32   │ ───────────────────────────────────────────▶ │        Server       │
 │     (V1 or V2)     │         WebSocket (ws:// or wss://)          │  in Home Assistant  │
 │                    │ ◀─────────────────────────────────────────── │                     │
 │                    │   ui.config, ui.patch, ui.leds, OBIC icons   │                     │
@@ -160,11 +160,11 @@ Installation, layout file, services and updates are described in [server/README.
 ```bash
 cd firmware
 
-# HomeButton V2 (Octal PSRAM, SPI CLK=6/MOSI=5/DC=7, MCP I2C=1/2)
+# Button+ V2 (Octal PSRAM, SPI CLK=6/MOSI=5/DC=7, MCP I2C=1/2)
 idf.py -B build_v2 -D SDKCONFIG="build_v2/sdkconfig" -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.v2" set-target esp32s3 build
 idf.py -B build_v2 merge-bin -o homebutton-v2.bin
 
-# HomeButton V1 (No PSRAM, SPI CLK=36/MOSI=35/DC=37, MCP I2C=47/48)
+# Button+ V1 (No PSRAM, SPI CLK=36/MOSI=35/DC=37, MCP I2C=47/48)
 idf.py -B build_v1 -D SDKCONFIG="build_v1/sdkconfig" -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.v1" set-target esp32s3 build
 ```
 

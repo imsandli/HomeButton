@@ -200,7 +200,7 @@ static void build_status_modal_body(char *buf, size_t buf_sz, int secs_left)
     snprintf(buf, buf_sz,
              "%s\n"
              "MAC: %s\n"
-             "Studio: %s  FW: %s\n"
+             "Server: %s  FW: %s\n"
              "HW: %s Disp:%s LED:%s Bars:%u\n"
              "%s\n"
              "RAM: %uKB  PSRAM: %uKB\n"
@@ -270,8 +270,8 @@ static void config_button_task(void *arg)
             } else
 #endif
             if (held_ms >= 10000) {
-                ESP_LOGW(TAG, "GPIO9 held 10 s — clearing Wi-Fi & Studio NVS and rebooting!");
-                ob_ui_post_info_modal(true, "Resetting Wi-Fi", "Cleared Wi-Fi & Studio NVS.\nRebooting...");
+                ESP_LOGW(TAG, "GPIO9 held 10 s — clearing Wi-Fi & server NVS and rebooting!");
+                ob_ui_post_info_modal(true, "Resetting Wi-Fi", "Cleared Wi-Fi & server NVS.\nRebooting...");
                 (void)serial_provision_clear_nvs();
                 flash_reset_leds();
                 vTaskDelay(pdMS_TO_TICKS(500));
@@ -290,7 +290,7 @@ static void config_button_task(void *arg)
                     ob_ui_post_info_modal(true, "Original firmware", msg);
 #else
                     snprintf(msg, sizeof(msg),
-                             "Hold button to clear Wi-Fi\n& Studio credentials.\n\nResetting in %d s...\n(Release to cancel)",
+                             "Hold button to clear Wi-Fi\n& server settings.\n\nResetting in %d s...\n(Release to cancel)",
                              rem_s);
                     ob_ui_post_info_modal(true, "Wi-Fi Reset", msg);
 #endif
@@ -322,7 +322,7 @@ static void config_button_task(void *arg)
                 int secs_left = (int)((modal_close_ms - now_ms + 999) / 1000);
                 char body[320];
                 build_status_modal_body(body, sizeof(body), secs_left);
-                ob_ui_post_info_modal(true, "HomeButton Status", body);
+                ob_ui_post_info_modal(true, "HallKeys Status", body);
             }
         }
 
@@ -461,7 +461,7 @@ void app_main(void)
     const char *board_rev = "v1";
     size_t psram_free = 0;
 #endif
-    ESP_LOGI(TAG, "HomeButton booting (board=%s, dc_gpio=%d, psram_free=%zu)",
+    ESP_LOGI(TAG, "HallKeys booting (board=%s, dc_gpio=%d, psram_free=%zu)",
              board_rev, s_board_pins.spi_dc, psram_free);
 
     ob_mcp_topology_t topology = {0};
@@ -470,7 +470,7 @@ void app_main(void)
     ws2812_set_hw_config(topology.led_v2, topology.display_v2);
     ESP_ERROR_CHECK(ws2812_init());
 
-    /* Hold GPIO9 for 3 s at boot to wipe config.json + Wi-Fi/Studio NVS */
+    /* Hold GPIO9 for 3 s at boot to wipe config.json + Wi-Fi/server NVS */
     check_boot_factory_reset();
 
     /* Cold-boot render from /fs/config.json before Wi-Fi connects */

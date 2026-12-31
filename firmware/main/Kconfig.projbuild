@@ -1,4 +1,4 @@
-menu "HomeButton Hardware Configuration"
+menu "HallKeys Hardware Configuration"
 
     config OB_NVS_PARTITION
         string "NVS partition for our settings"

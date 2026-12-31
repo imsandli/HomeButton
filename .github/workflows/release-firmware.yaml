@@ -52,4 +52,5 @@ jobs:
             | `homebutton.bin` | 0x210000 |
 
             First install: all three files over USB. Later updates: `homebutton.bin` alone, over the network.
-            Read server/README.md first, in particular the note on the partition table.
+            Read server/README.md first, in particular the notes on the partition table and on the slot the
+            vendor firmware runs from: if that is app1, the first install would overwrite it.

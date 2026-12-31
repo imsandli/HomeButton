@@ -66,14 +66,16 @@ endpoint and the firmware download need no Home Assistant login; the token is th
 
 - Widgets: `label`, `clock`, `icon`, `divider`, `bar_graph`, `page_dots`. Every widget needs an
   `id`; at most 48 widgets per page including the global ones.
-- Any text may be a template. The server watches the entities in it and sends a patch when the
-  result changes. A template for `bars`, `draw`, `x_labels` or `y_labels` must return JSON.
+- Any text on a widget or a bar may be a template. The server watches the entities in it and
+  sends a patch when the result changes. Elsewhere (page name, `main.bg`, `leds`, `buttons`,
+  `global.brightness`) a template is refused, because the panel cannot change those values. A template for `bars`, `draw`, `x_labels` or `y_labels` must return JSON.
 - `x`/`y` are distances inward from the edge or corner named by `align`, always positive.
 - `bar_graph` values must be between 0 and 1, and `y_labels` is `[bottom, top]`.
 - Icons are Material Design Icons from Home Assistant's own set, rasterised by the server and
   cached on the panel: `mdi_<name>_<size>`.
 - LEDs: four per bar (left front, left back, right front, right back), bar 1 is 0–3, bar 2 is
-  4–7. A V1 display has no LEDs of its own. An empty template result switches the LED off.
+  4–7. A V1 display has no LEDs of its own. An empty template result switches the LED
+  off, or back to the colour the page gives it in `leds`.
   After the colour an effect may follow, which the panel runs itself: `"#FF0000 blink"` (0.5 s
   on, 0.5 s off) or `"#FF0000 pulse"` (slow breathing).
 - Brightness: `global.brightness` with `main` and `bars` (percent). The panel can dim by itself:
@@ -138,7 +140,8 @@ The vendor firmware stays in `app0` with its settings; this firmware lives in `a
 and keeps its own settings and files in flash that the vendor leaves unused
 (`firmware/partitions_v1_dual.csv`). The vendor bootloader is kept.
 
-- Read the whole flash first and keep the backup.
+- Read the whole flash first, keep the backup, and check with `tools/check_vendor_slot.py` that
+  the vendor firmware runs from `app0` (see "Prebuilt firmware" below).
 - `tools/make_flash_package.py <dir>` collects the three files for the first flash: partition
   table (0x8000), boot selector (0xa000) and firmware (0x210000).
 - Back to the vendor firmware: service `boot_original`, hold the CONFIG button for 10 s, or erase
@@ -168,6 +171,20 @@ esptool --chip esp32s3 write-flash 0x8000 partition-table.bin 0xa000 otadata-app
 The partition table repeats the vendor's six entries as read from a panel with vendor firmware
 3.1.7 (two 2 MB app slots from 0x10000, `nvs` at 0x410000, `data` at 0x414000) and adds ours
 behind them. Read your panel's table first and compare; if it differs, do not write this one.
+
+**Check which slot the vendor firmware runs from before the first flash.** 0x210000 is the
+vendor's second slot, `app1`. After an update from the vendor's web page the running firmware may
+be there, and the command above would replace it:
+
+```bash
+esptool --chip esp32s3 read-flash 0 0x1000000 backup.bin   # the whole flash; keep this file
+python3 tools/check_vendor_slot.py backup.bin
+```
+
+It says `app0` when you can go on. When it says `app1`, it prints the commands that copy the
+vendor firmware from `app1` to `app0` first (not yet tried on a panel). Do this check only
+before the first flash: afterwards the boot selector is ours.
+
 For a later update over the network use `homebutton.bin` alone.
 
 ## Firmware updates over the network

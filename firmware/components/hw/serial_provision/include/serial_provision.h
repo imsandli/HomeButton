@@ -29,7 +29,8 @@ esp_err_t serial_provision_load_nvs(ob_provision_cfg_t *out_cfg);
 esp_err_t serial_provision_save_nvs(const ob_provision_cfg_t *cfg);
 
 /**
- * @brief Erase provisioning ("openbutton") and cached MQTT ("ob_mqtt") NVS namespaces.
+ * @brief Erase the NVS namespaces of provisioning ("openbutton") and clock ("ob_clock"), and the
+ *        MQTT credentials ("ob_mqtt") that firmware before the removal of MQTT may have stored.
  */
 esp_err_t serial_provision_clear_nvs(void);
 

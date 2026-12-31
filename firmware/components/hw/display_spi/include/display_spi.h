@@ -114,13 +114,11 @@ void display_spi_set_brightness_cfg(const ob_brightness_cfg_t *cfg);
 void display_spi_set_idle_callback(ob_idle_state_cb_t cb, void *ctx);
 
 /**
- * @brief Control main (GPIO3) or bars (GPIO46) backlight directly (used by HA MQTT light entities).
+ * @brief Control main (GPIO3) or bars (GPIO46) backlight level as set by the server (ui.brightness).
  *        Pass brightness_pct < 0 to preserve the last non-zero brightness level.
  */
 void display_spi_set_main_light(bool on, int brightness_pct);
 void display_spi_set_bars_light(bool on, int brightness_pct);
-void display_spi_get_main_light(bool *out_on, uint8_t *out_pct);
-void display_spi_get_bars_light(bool *out_on, uint8_t *out_pct);
 
 /** @brief LED factor 0..1 from the server, as the resting level. */
 void display_spi_set_led_scale(float scale);

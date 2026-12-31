@@ -24,7 +24,6 @@
 #include "freertos/task.h"
 #include "lwip/inet.h"
 #include "mdns.h"
-#include "mqtt_client.h"
 #include "nvs.h"
 #include "display_spi.h"
 #include "ob_config.h"
@@ -39,7 +38,6 @@
 static const char *TAG = "ob_net";
 
 #define WIFI_CONNECTED_BIT BIT0
-#define NVS_MQTT_NAMESPACE "ob_mqtt"
 #define NVS_CLOCK_NAMESPACE "ob_clock"
 #define WS_MAX_RX_FRAME    (256 * 1024)
 
@@ -73,24 +71,6 @@ static esp_eth_handle_t s_eth_handle = NULL;
 #endif
 
 static esp_websocket_client_handle_t s_ws = NULL;
-static esp_mqtt_client_handle_t s_mqtt = NULL;
-static bool s_mqtt_connected = false;
-static char s_mqtt_status_topic[64] = {0};
-static char s_light_main_set_topic[64] = {0};
-static char s_light_bars_set_topic[64] = {0};
-static char s_light_main_state_topic[64] = {0};
-static char s_light_bars_state_topic[64] = {0};
-static char s_led_set_wildcard_topic[64] = {0};
-static char s_led_topic_prefix[48] = {0};
-
-typedef struct {
-    bool initialized;
-    bool on;
-    uint8_t brightness;
-    ob_rgb_t rgb;
-} ha_led_state_t;
-
-static ha_led_state_t s_ha_leds[OB_WS2812_LED_COUNT];
 
 static uint8_t *s_ws_rx_buf = NULL;
 static size_t s_ws_rx_len = 0;
@@ -111,37 +91,6 @@ static void reset_ws_rx_state(void)
     }
     s_ws_rx_len = 0;
     s_ws_obic_expected = 0;
-}
-
-static void save_mqtt_creds_nvs(const char *host, int port, const char *user, const char *pass)
-{
-    nvs_handle_t h;
-    if (nvs_open_from_partition(CONFIG_OB_NVS_PARTITION, NVS_MQTT_NAMESPACE, NVS_READWRITE, &h) != ESP_OK) {
-        return;
-    }
-    nvs_set_str(h, "host", host ? host : "");
-    nvs_set_i32(h, "port", (int32_t)port);
-    nvs_set_str(h, "user", user ? user : "");
-    nvs_set_str(h, "pass", pass ? pass : "");
-    nvs_commit(h);
-    nvs_close(h);
-}
-
-static bool load_mqtt_creds_nvs(char *host, size_t host_sz, int *port, char *user, size_t user_sz, char *pass, size_t pass_sz)
-{
-    nvs_handle_t h;
-    if (nvs_open_from_partition(CONFIG_OB_NVS_PARTITION, NVS_MQTT_NAMESPACE, NVS_READONLY, &h) != ESP_OK) {
-        return false;
-    }
-    size_t l1 = host_sz, l2 = user_sz, l3 = pass_sz;
-    int32_t p = 1883;
-    esp_err_t e1 = nvs_get_str(h, "host", host, &l1);
-    nvs_get_i32(h, "port", &p);
-    if (nvs_get_str(h, "user", user, &l2) != ESP_OK) user[0] = '\0';
-    if (nvs_get_str(h, "pass", pass, &l3) != ESP_OK) pass[0] = '\0';
-    nvs_close(h);
-    *port = (int)p;
-    return (e1 == ESP_OK && host[0] != '\0');
 }
 
 /* The system time survives a restart without power loss, the time zone does not. It is stored so
@@ -180,256 +129,6 @@ static void set_timezone(const char *tz)
     }
     if (err != ESP_OK) {
         ESP_LOGW(TAG, "Time zone not stored: %s", esp_err_to_name(err));
-    }
-}
-
-static void publish_light_state(bool is_main)
-{
-    if (s_mqtt == NULL || !s_mqtt_connected) {
-        return;
-    }
-    bool on = true;
-    uint8_t pct = 100;
-    if (is_main) {
-        display_spi_get_main_light(&on, &pct);
-    } else {
-        display_spi_get_bars_light(&on, &pct);
-    }
-    char payload[64];
-    snprintf(payload, sizeof(payload), "{\"state\":\"%s\",\"brightness\":%u}",
-             on ? "ON" : "OFF", (unsigned)pct);
-    const char *topic = is_main ? s_light_main_state_topic : s_light_bars_state_topic;
-    esp_mqtt_client_publish(s_mqtt, topic, payload, 0, 1, 1);
-}
-
-static void handle_light_command(bool is_main, const char *data, int len)
-{
-    if (data == NULL || len <= 0) {
-        return;
-    }
-    cJSON *root = cJSON_ParseWithLength(data, (size_t)len);
-    if (root == NULL) {
-        return;
-    }
-
-    bool cur_on = true;
-    uint8_t cur_pct = 100;
-    if (is_main) {
-        display_spi_get_main_light(&cur_on, &cur_pct);
-    } else {
-        display_spi_get_bars_light(&cur_on, &cur_pct);
-    }
-
-    bool next_on = cur_on;
-    int next_brightness = -1;
-
-    const cJSON *st_j = cJSON_GetObjectItemCaseSensitive(root, "state");
-    if (cJSON_IsString(st_j) && st_j->valuestring != NULL) {
-        next_on = (strcmp(st_j->valuestring, "ON") == 0 || strcmp(st_j->valuestring, "on") == 0);
-    }
-    const cJSON *br_j = cJSON_GetObjectItemCaseSensitive(root, "brightness");
-    if (cJSON_IsNumber(br_j)) {
-        next_brightness = br_j->valueint;
-        if (!cJSON_IsString(st_j)) {
-            next_on = (next_brightness > 0);
-        }
-    }
-    cJSON_Delete(root);
-
-    if (is_main) {
-        display_spi_set_main_light(next_on, next_brightness);
-    } else {
-        display_spi_set_bars_light(next_on, next_brightness);
-    }
-    publish_light_state(is_main);
-}
-
-static void sync_ha_led_from_hw(uint8_t idx)
-{
-    if (idx >= OB_WS2812_LED_COUNT) return;
-    ob_rgb_t cur = {0, 0, 0};
-    ws2812_get_led(idx, &cur);
-    if (!s_ha_leds[idx].initialized || cur.r != 0 || cur.g != 0 || cur.b != 0) {
-        s_ha_leds[idx].initialized = true;
-        if (cur.r == 0 && cur.g == 0 && cur.b == 0) {
-            s_ha_leds[idx].on = false;
-            if (s_ha_leds[idx].brightness == 0) s_ha_leds[idx].brightness = 255;
-            if (s_ha_leds[idx].rgb.r == 0 && s_ha_leds[idx].rgb.g == 0 && s_ha_leds[idx].rgb.b == 0) {
-                s_ha_leds[idx].rgb = (ob_rgb_t){255, 255, 255};
-            }
-        } else {
-            s_ha_leds[idx].on = true;
-            s_ha_leds[idx].brightness = 255;
-            s_ha_leds[idx].rgb = cur;
-        }
-    }
-}
-
-static void publish_led_state(uint8_t idx)
-{
-    if (s_mqtt == NULL || !s_mqtt_connected || idx >= OB_WS2812_LED_COUNT) {
-        return;
-    }
-    const ha_led_state_t *st = &s_ha_leds[idx];
-    char topic[64];
-    char payload[128];
-    snprintf(topic, sizeof(topic), "%s%u/state", s_led_topic_prefix, (unsigned)idx);
-    snprintf(payload, sizeof(payload),
-             "{\"state\":\"%s\",\"brightness\":%u,\"color\":{\"r\":%u,\"g\":%u,\"b\":%u}}",
-             st->on ? "ON" : "OFF",
-             (unsigned)st->brightness,
-             (unsigned)st->rgb.r,
-             (unsigned)st->rgb.g,
-             (unsigned)st->rgb.b);
-    esp_mqtt_client_publish(s_mqtt, topic, payload, 0, 1, 1);
-}
-
-static void handle_led_command(uint8_t idx, const char *data, int len)
-{
-    if (idx >= OB_WS2812_LED_COUNT || data == NULL || len <= 0) {
-        return;
-    }
-    cJSON *root = cJSON_ParseWithLength(data, (size_t)len);
-    if (root == NULL) {
-        return;
-    }
-    sync_ha_led_from_hw(idx);
-    ha_led_state_t *st = &s_ha_leds[idx];
-
-    const cJSON *st_j = cJSON_GetObjectItemCaseSensitive(root, "state");
-    if (cJSON_IsString(st_j) && st_j->valuestring != NULL) {
-        st->on = (strcmp(st_j->valuestring, "ON") == 0 || strcmp(st_j->valuestring, "on") == 0);
-    }
-    const cJSON *br_j = cJSON_GetObjectItemCaseSensitive(root, "brightness");
-    if (cJSON_IsNumber(br_j)) {
-        int b = br_j->valueint;
-        if (b < 0) b = 0;
-        if (b > 255) b = 255;
-        st->brightness = (uint8_t)b;
-        if (!cJSON_IsString(st_j)) {
-            st->on = (b > 0);
-        }
-    }
-    const cJSON *col_j = cJSON_GetObjectItemCaseSensitive(root, "color");
-    if (cJSON_IsObject(col_j)) {
-        const cJSON *rj = cJSON_GetObjectItemCaseSensitive(col_j, "r");
-        const cJSON *gj = cJSON_GetObjectItemCaseSensitive(col_j, "g");
-        const cJSON *bj = cJSON_GetObjectItemCaseSensitive(col_j, "b");
-        if (cJSON_IsNumber(rj)) st->rgb.r = (uint8_t)(rj->valueint < 0 ? 0 : (rj->valueint > 255 ? 255 : rj->valueint));
-        if (cJSON_IsNumber(gj)) st->rgb.g = (uint8_t)(gj->valueint < 0 ? 0 : (gj->valueint > 255 ? 255 : gj->valueint));
-        if (cJSON_IsNumber(bj)) st->rgb.b = (uint8_t)(bj->valueint < 0 ? 0 : (bj->valueint > 255 ? 255 : bj->valueint));
-        if (!cJSON_IsString(st_j)) {
-            st->on = true;
-        }
-    }
-    cJSON_Delete(root);
-
-    ob_rgb_t out = {0, 0, 0};
-    if (st->on && st->brightness > 0) {
-        out.r = (uint8_t)(((uint16_t)st->rgb.r * st->brightness + 127U) / 255U);
-        out.g = (uint8_t)(((uint16_t)st->rgb.g * st->brightness + 127U) / 255U);
-        out.b = (uint8_t)(((uint16_t)st->rgb.b * st->brightness + 127U) / 255U);
-    }
-    ws2812_set_led(idx, out);
-    publish_led_state(idx);
-}
-
-static void mqtt_event_handler(void *arg, esp_event_base_t base, int32_t event_id, void *event_data)
-{
-    (void)arg;
-    (void)base;
-    esp_mqtt_event_handle_t event = (esp_mqtt_event_handle_t)event_data;
-    if ((esp_mqtt_event_id_t)event_id == MQTT_EVENT_CONNECTED) {
-        s_mqtt_connected = true;
-        esp_mqtt_client_publish(s_mqtt, s_mqtt_status_topic, "online", 0, 1, 1);
-        esp_mqtt_client_subscribe(s_mqtt, s_light_main_set_topic, 1);
-        esp_mqtt_client_subscribe(s_mqtt, s_light_bars_set_topic, 1);
-        esp_mqtt_client_subscribe(s_mqtt, s_led_set_wildcard_topic, 1);
-        publish_light_state(true);
-        publish_light_state(false);
-        uint8_t bar_led_n = (uint8_t)(s_topology.bar_count * 4U);
-        if (bar_led_n > 12U) bar_led_n = 12U;
-        for (uint8_t i = 0; i < bar_led_n; i++) {
-            sync_ha_led_from_hw(i);
-            publish_led_state(i);
-        }
-        uint8_t total_pub = bar_led_n;
-        if (s_topology.display_v2) {
-            for (uint8_t i = 12U; i < OB_WS2812_LED_COUNT; i++) {
-                sync_ha_led_from_hw(i);
-                publish_led_state(i);
-                total_pub++;
-            }
-        }
-        ESP_LOGI(TAG, "MQTT connected (published online LWT + backlight + %u RGB LED states)", (unsigned)total_pub);
-    } else if ((esp_mqtt_event_id_t)event_id == MQTT_EVENT_DISCONNECTED) {
-        s_mqtt_connected = false;
-    } else if ((esp_mqtt_event_id_t)event_id == MQTT_EVENT_DATA && event != NULL && event->topic != NULL) {
-        size_t tlen = (size_t)event->topic_len;
-        size_t pfx_len = strlen(s_led_topic_prefix);
-        if (tlen == strlen(s_light_main_set_topic) &&
-            strncmp(event->topic, s_light_main_set_topic, tlen) == 0) {
-            handle_light_command(true, event->data, event->data_len);
-        } else if (tlen == strlen(s_light_bars_set_topic) &&
-                   strncmp(event->topic, s_light_bars_set_topic, tlen) == 0) {
-            handle_light_command(false, event->data, event->data_len);
-        } else if (tlen > pfx_len + 4 && strncmp(event->topic, s_led_topic_prefix, pfx_len) == 0) {
-            char sub[24];
-            size_t copy_len = tlen - pfx_len;
-            if (copy_len < sizeof(sub)) {
-                memcpy(sub, event->topic + pfx_len, copy_len);
-                sub[copy_len] = '\0';
-                char *slash = strchr(sub, '/');
-                if (slash != NULL && strcmp(slash, "/set") == 0) {
-                    *slash = '\0';
-                    int idx = atoi(sub);
-                    if (idx >= 0 && idx < OB_WS2812_LED_COUNT) {
-                        handle_led_command((uint8_t)idx, event->data, event->data_len);
-                    }
-                }
-            }
-        }
-    }
-}
-
-static void start_or_update_mqtt(const char *host, int port, const char *user, const char *pass)
-{
-    if (host == NULL || host[0] == '\0') {
-        return;
-    }
-    if (s_mqtt != NULL) {
-        esp_mqtt_client_stop(s_mqtt);
-        esp_mqtt_client_destroy(s_mqtt);
-        s_mqtt = NULL;
-        s_mqtt_connected = false;
-    }
-
-    char broker_uri[160];
-    snprintf(broker_uri, sizeof(broker_uri), "mqtt://%s:%d", host, port > 0 ? port : 1883);
-    snprintf(s_mqtt_status_topic, sizeof(s_mqtt_status_topic), "homebutton/%s/status", s_mac_str);
-    snprintf(s_light_main_set_topic, sizeof(s_light_main_set_topic), "homebutton/%s/light/main/set", s_mac_str);
-    snprintf(s_light_bars_set_topic, sizeof(s_light_bars_set_topic), "homebutton/%s/light/bars/set", s_mac_str);
-    snprintf(s_light_main_state_topic, sizeof(s_light_main_state_topic), "homebutton/%s/light/main/state", s_mac_str);
-    snprintf(s_light_bars_state_topic, sizeof(s_light_bars_state_topic), "homebutton/%s/light/bars/state", s_mac_str);
-    snprintf(s_led_topic_prefix, sizeof(s_led_topic_prefix), "homebutton/%s/led/", s_mac_str);
-    snprintf(s_led_set_wildcard_topic, sizeof(s_led_set_wildcard_topic), "homebutton/%s/led/+/set", s_mac_str);
-
-    esp_mqtt_client_config_t cfg = {
-        .broker.address.uri = broker_uri,
-        .credentials.username = (user && user[0]) ? user : NULL,
-        .credentials.authentication.password = (pass && pass[0]) ? pass : NULL,
-        .session.last_will = {
-            .topic = s_mqtt_status_topic,
-            .msg = "offline",
-            .msg_len = 7,
-            .qos = 1,
-            .retain = 1,
-        },
-    };
-    s_mqtt = esp_mqtt_client_init(&cfg);
-    if (s_mqtt != NULL) {
-        esp_mqtt_client_register_event(s_mqtt, ESP_EVENT_ANY_ID, mqtt_event_handler, NULL);
-        esp_mqtt_client_start(s_mqtt);
     }
 }
 
@@ -588,20 +287,6 @@ static void handle_ws_text_frame(const char *text, size_t len)
         const cJSON *tz_j = cJSON_GetObjectItemCaseSensitive(payload, "tz");
         if (cJSON_IsString(tz_j) && tz_j->valuestring != NULL) {
             set_timezone(tz_j->valuestring);
-        }
-        const cJSON *mqtt_j = cJSON_GetObjectItemCaseSensitive(payload, "mqtt");
-        if (cJSON_IsObject(mqtt_j)) {
-            const cJSON *h = cJSON_GetObjectItemCaseSensitive(mqtt_j, "host");
-            const cJSON *p = cJSON_GetObjectItemCaseSensitive(mqtt_j, "port");
-            const cJSON *u = cJSON_GetObjectItemCaseSensitive(mqtt_j, "username");
-            const cJSON *pw = cJSON_GetObjectItemCaseSensitive(mqtt_j, "password");
-            if (cJSON_IsString(h) && h->valuestring && h->valuestring[0]) {
-                int port = cJSON_IsNumber(p) ? p->valueint : 1883;
-                const char *user = cJSON_IsString(u) ? u->valuestring : "";
-                const char *pass = cJSON_IsString(pw) ? pw->valuestring : "";
-                save_mqtt_creds_nvs(h->valuestring, port, user, pass);
-                start_or_update_mqtt(h->valuestring, port, user, pass);
-            }
         }
         ob_ota_confirm_valid_image();
         ob_ui_post_link_status(true);
@@ -1187,19 +872,13 @@ static void net_core0_task(void *arg)
         }
     }
 
-    char m_host[128] = {0}, m_user[64] = {0}, m_pass[64] = {0};
-    int m_port = 1883;
-    if (load_mqtt_creds_nvs(m_host, sizeof(m_host), &m_port, m_user, sizeof(m_user), m_pass, sizeof(m_pass))) {
-        start_or_update_mqtt(m_host, m_port, m_user, m_pass);
-    }
-
     vTaskDelete(NULL);
 }
 
 esp_err_t ob_net_start(const ob_provision_cfg_t *prov_cfg, const ob_mcp_topology_t *topology)
 {
     if (prov_cfg == NULL || !prov_cfg->provisioned) {
-        ESP_LOGW(TAG, "Device unprovisioned; skipping Wi-Fi/WS/MQTT startup");
+        ESP_LOGW(TAG, "Device unprovisioned; skipping Wi-Fi/WS startup");
         return ESP_OK;
     }
 
@@ -1286,7 +965,6 @@ esp_err_t ob_net_publish_button_event(
     uint32_t seq = ++s_btn_seq;
     const char *page_str = active_page_id ? active_page_id : "";
 
-    /* 1. Send directly over :28098/ws to Studio so HA/media actions run even without MQTT. */
     bool ws_sent = false;
     if (s_ws != NULL && esp_websocket_client_is_connected(s_ws)) {
         cJSON *root = cJSON_CreateObject();
@@ -1323,86 +1001,11 @@ esp_err_t ob_net_publish_button_event(
         cJSON_Delete(root);
     }
 
-    /* 2. Also publish to MQTT when connected (HA triggers & fallback if WS dropped). */
-    bool mqtt_sent = false;
-    if (s_mqtt != NULL && s_mqtt_connected) {
-        char topic[96];
-        char payload_buf[160];
-        snprintf(topic, sizeof(topic), "homebutton/%s/btn/%s/event", s_mac_str, slot_name);
-        snprintf(payload_buf, sizeof(payload_buf),
-                 "{\"event_type\":\"%s\",\"page\":\"%s\",\"seq\":%lu,\"ws_sent\":%s}",
-                 event_type, page_str, (unsigned long)seq, ws_sent ? "true" : "false");
-        int msg_id = esp_mqtt_client_publish(s_mqtt, topic, payload_buf, 0, 1, 0);
-        if (msg_id >= 0) {
-            mqtt_sent = true;
-            ESP_LOGI(TAG, "Published MQTT button event: topic=%s payload=%s (msg_id=%d)",
-                     topic, payload_buf, msg_id);
-        } else {
-            ESP_LOGW(TAG, "Failed to publish MQTT button event: topic=%s", topic);
-        }
-    }
-
-    if (!ws_sent && !mqtt_sent) {
-        ESP_LOGW(TAG, "Button event dropped (slot=%s, event=%s): neither WS nor MQTT connected",
-                 slot_name, event_type);
+    if (!ws_sent) {
+        ESP_LOGW(TAG, "Button event dropped (slot=%s, event=%s): server not connected", slot_name, event_type);
         return ESP_ERR_INVALID_STATE;
     }
     return ESP_OK;
-}
-
-esp_err_t ob_net_publish_telemetry(float temp_c, const char *active_page_id)
-{
-    if (s_mqtt == NULL || !s_mqtt_connected) {
-        return ESP_ERR_INVALID_STATE;
-    }
-    int rssi = 0;
-    if (!s_using_eth) {
-        wifi_ap_record_t ap = {0};
-        rssi = (esp_wifi_sta_get_ap_info(&ap) == ESP_OK) ? ap.rssi : 0;
-    }
-    uint32_t uptime_s = (uint32_t)(esp_timer_get_time() / 1000000LL);
-
-    char page_name[48] = {0};
-    ob_config_get_page_name(ob_ui_get_active_page_index(), page_name, sizeof(page_name));
-
-    ob_sensors_snapshot_t snap = {0};
-    ob_sensors_get_snapshot(&snap);
-
-    cJSON *root = cJSON_CreateObject();
-    if (root == NULL) {
-        return ESP_ERR_NO_MEM;
-    }
-    cJSON_AddNumberToObject(root, "temp_c", ((double)((int)(temp_c * 100.0f))) / 100.0);
-    if (snap.has_temp2) {
-        cJSON_AddNumberToObject(root, "temp2_c", ((double)((int)(snap.temp2_c * 100.0f))) / 100.0);
-    }
-    if (snap.has_lux) {
-        cJSON_AddNumberToObject(root, "lux", (double)snap.lux);
-    }
-    if (snap.has_bme280) {
-        cJSON_AddNumberToObject(root, "pressure_hpa", ((double)((int)(snap.pressure_hpa * 10.0f))) / 10.0);
-        cJSON_AddNumberToObject(root, "humidity_pct", ((double)((int)(snap.humidity_pct * 10.0f))) / 10.0);
-    }
-    if (snap.has_chip_temp) {
-        cJSON_AddNumberToObject(root, "chip_temp_c", ((double)((int)(snap.chip_temp_c * 10.0f))) / 10.0);
-    }
-    cJSON_AddNumberToObject(root, "rssi", rssi);
-    cJSON_AddStringToObject(root, "net", s_using_eth ? "eth" : "wifi");
-    cJSON_AddStringToObject(root, "page", active_page_id ? active_page_id : "");
-    cJSON_AddStringToObject(root, "page_name", page_name[0] ? page_name : (active_page_id ? active_page_id : ""));
-    cJSON_AddNumberToObject(root, "uptime_s", (double)uptime_s);
-
-    char *payload = cJSON_PrintUnformatted(root);
-    cJSON_Delete(root);
-    if (payload == NULL) {
-        return ESP_ERR_NO_MEM;
-    }
-
-    char topic[96];
-    snprintf(topic, sizeof(topic), "homebutton/%s/telemetry", s_mac_str);
-    int msg_id = esp_mqtt_client_publish(s_mqtt, topic, payload, 0, 0, 0);
-    free(payload);
-    return (msg_id >= 0) ? ESP_OK : ESP_FAIL;
 }
 
 static esp_err_t ws_send_json_locked(cJSON *root, uint32_t timeout_ms, bool already_locked)

@@ -812,7 +812,7 @@ esp_err_t display_spi_run_test_pattern(void)
 /*
  * Brightness. Three inputs decide the level, see level_update_locked():
  *   - the layout's global.brightness (s_bl_cfg): normal and dimmed level, idle time, night hours,
- *   - levels the server set (ui.brightness, MQTT light): they replace the resting level,
+ *   - levels the server set (ui.brightness): they replace the resting level,
  *   - the last key press: for idle_timeout_s afterwards the panel is at least at its normal level.
  * A one-second timer follows the idle time and the hour; a key press acts at once.
  */
@@ -978,18 +978,6 @@ void display_spi_clear_levels(bool main, bool bars, bool leds)
 void display_spi_clear_server_levels(void)
 {
     display_spi_clear_levels(true, true, true);
-}
-
-void display_spi_get_main_light(bool *out_on, uint8_t *out_pct)
-{
-    if (out_on != NULL) *out_on = s_ha_main_override ? s_main_on : (s_bl_cfg.main_pct > 0);
-    if (out_pct != NULL) *out_pct = s_ha_main_override ? s_main_pct : s_bl_cfg.main_pct;
-}
-
-void display_spi_get_bars_light(bool *out_on, uint8_t *out_pct)
-{
-    if (out_on != NULL) *out_on = s_ha_bars_override ? s_bars_on : (s_bl_cfg.bars_pct > 0);
-    if (out_pct != NULL) *out_pct = s_ha_bars_override ? s_bars_pct : s_bl_cfg.bars_pct;
 }
 
 bool display_spi_notify_activity(void)

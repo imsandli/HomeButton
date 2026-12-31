@@ -429,20 +429,6 @@ bool ob_config_get_page_name_locked(int page_idx, char *out_name, size_t out_sz)
     return false;
 }
 
-bool ob_config_get_page_name(int page_idx, char *out_name, size_t out_sz)
-{
-    if (out_name == NULL || out_sz == 0) {
-        return false;
-    }
-    out_name[0] = '\0';
-    bool ok = false;
-    if (ob_config_lock()) {
-        ok = ob_config_get_page_name_locked(page_idx, out_name, out_sz);
-        ob_config_unlock();
-    }
-    return ok;
-}
-
 const cJSON *ob_config_resolve_bar_locked(int page_idx, const char *slot_name)
 {
     if (slot_name == NULL) {

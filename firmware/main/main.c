@@ -432,14 +432,6 @@ static void on_button_event(uint8_t slot_idx, ob_btn_side_t side, ob_btn_gesture
     ob_net_publish_button_event(slot_name, g_str, page_id);
 }
 
-static void on_sts35_sample(float temp_c, void *ctx)
-{
-    (void)ctx;
-    char page_id[32] = {0};
-    ob_config_get_page_id(ob_ui_get_active_page_index(), page_id, sizeof(page_id));
-    ob_net_publish_telemetry(temp_c, page_id);
-}
-
 void app_main(void)
 {
     /* Our own NVS partition (ob_nvs on a dual-boot layout): never the vendor firmware's. */
@@ -511,7 +503,7 @@ void app_main(void)
 
     /* Core 0: Sensors (STS35 #1/#2, LTR-303, BME280, chip temp), GPIO9 button, MCP poller, ETH/Wi-Fi */
     if (sts35_init_pins(s_board_pins.sensor_sda, s_board_pins.sensor_scl) == ESP_OK) {
-        ESP_ERROR_CHECK_WITHOUT_ABORT(sts35_start_polling(on_sts35_sample, NULL));
+        ESP_ERROR_CHECK_WITHOUT_ABORT(sts35_start_polling(NULL, NULL));
     }
 
     xTaskCreatePinnedToCore(config_button_task, "ob_cfg_btn", 3072, NULL, 3, NULL, 0);

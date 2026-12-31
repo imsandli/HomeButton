@@ -64,7 +64,6 @@ bool ob_config_activate_page(int page_idx);
 int ob_config_get_page_count(void);
 int ob_config_find_page_index(const char *page_id);
 bool ob_config_get_page_id(int page_idx, char *out_id, size_t out_sz);
-bool ob_config_get_page_name(int page_idx, char *out_name, size_t out_sz);
 
 /**
  * @brief Lock/unlock the active cJSON tree while reading widgets/bars on Core 1.

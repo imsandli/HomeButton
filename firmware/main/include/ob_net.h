@@ -12,7 +12,7 @@ extern "C" {
 
 /**
  * @brief Start Core 0 W5500 Ethernet (if detected) or Wi-Fi STA, mDNS (_homebutton._tcp.local
- *        with NVS ws_url fallback), esp_websocket_client, and esp-mqtt tasks.
+ *        with NVS ws_url fallback) and esp_websocket_client.
  */
 esp_err_t ob_net_start(const ob_provision_cfg_t *prov_cfg, const ob_mcp_topology_t *topology);
 
@@ -27,18 +27,13 @@ void ob_net_restore_timezone(void);
 void ob_net_get_status(char *ip_out, size_t ip_sz, int *rssi_out, bool *is_eth_out, bool *ws_connected_out);
 
 /**
- * @brief Publish a QoS 1 button event to homebutton/{mac}/btn/{slot}/event.
+ * @brief Send a button event (btn.event) to the server.
  */
 esp_err_t ob_net_publish_button_event(
     const char *slot_name,
     const char *event_type,
     const char *active_page_id
 );
-
-/**
- * @brief Publish periodic telemetry to homebutton/{mac}/telemetry.
- */
-esp_err_t ob_net_publish_telemetry(float temp_c, const char *active_page_id);
 
 /**
  * @brief Send device.health (reset reason, uptime, heap, RSSI, page) to the server over WebSocket.

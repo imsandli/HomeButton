@@ -27,7 +27,6 @@ idf_component_register(
         app_update
         mbedtls
         json
-        mqtt
         lwip
         i2c_mcp23008
         display_spi

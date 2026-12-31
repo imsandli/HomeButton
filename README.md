@@ -112,10 +112,12 @@ Everything about installing and using it is in **[server/README.md](server/READM
 │   ├── simulate.py         render a layout export to PNG, with memory figures
 │   ├── fake_panel.py       plays a panel, to test the integration without hardware
 │   ├── test_server_core.py tests of the layout and screenshot code
+│   ├── test_server_panel.py    tests of what is sent to the panel, and in which order
+│   ├── check_vendor_slot.py    tells from a backup which slot the vendor firmware runs from
 │   ├── export_layout.py    prepare a layout with fixed values for the simulator
 │   ├── make_flash_package.py   collect the three files for the first flash
 │   └── sync_server.sh      refresh server/buttonplus_panel from a Home Assistant installation
-├── docs/                   upstream's documentation of the firmware protocol, screenshots
+├── docs/                   specification (upstream's, adapted to this fork), screenshots
 └── .github/workflows/      builds the firmware for a release
 ```
 
@@ -140,7 +142,7 @@ profile (`sdkconfig.defaults.v2`) is upstream's and replaces the vendor firmware
 > **Warning, from upstream:** never flash a V1 binary onto a V2 board. GPIO37 is used by the
 > Octal PSRAM bus on V2 hardware.
 
-For pinouts, the binary icon format and the widget schema, see upstream's
+For pinouts, the binary icon format and the widget schema, see upstream's specification, adapted to this fork:
 [docs/homebutton_studio_whitepaper.md](docs/homebutton_studio_whitepaper.md). The messages this
 fork adds (`device.health`, `ui.page_data`, `ui.page_active`, `ui.leds`, `ui.brightness`,
 screenshot chunks, `device.boot_original`) are described in the headers under `firmware/main/include/`.

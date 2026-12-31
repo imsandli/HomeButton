@@ -1,9 +1,12 @@
-# HomeButton & HomeButton Studio — Workspace Rules
+# HomeButton — Workspace Rules
 
-Follow the full system specification in @docs/homebutton_studio_whitepaper.md (v1.2) as the single source of truth for hardware pins, protocols, schemas, and architecture.
+Follow the full system specification in @docs/homebutton_studio_whitepaper.md (v1.3) as the single source of truth for hardware pins, protocols, schemas, and architecture.
 
 ## 1. Non-Negotiable Hardware & Naming Invariants
-- **Project Naming:** Never reference "Button+" or "buttonplus" anywhere in code, comments, mDNS services, or UI text. Always use `HomeButton`, `homebutton`, and `HomeButton Studio`.
+- **Project Naming:** In the firmware (code, comments, mDNS services, UI text) the project is `HomeButton` / `homebutton`; do not name it "Button+" or "buttonplus" there. Exceptions:
+  - The Home Assistant integration is called `buttonplus_panel`, with its entities, events, services and URLs. Do not rename it: existing installations depend on the names.
+  - "Button+" means the vendor's hardware and its original firmware, and may be used for those anywhere.
+- **Server:** The server is the Home Assistant integration in `server/buttonplus_panel/`. Upstream's HomeButton Studio add-on is not part of this fork; do not add code or documentation that needs it.
 - **No Runtime GPIO37 Probing:** Never probe or toggle `GPIO37` at runtime. Toggling `GPIO37` on an Octal-PSRAM V2 board corrupts the PSRAM bus. Board variants (`V1` vs `V2`) must be selected strictly via compile-time Kconfig profiles (`sdkconfig.defaults.v1` and `sdkconfig.defaults.v2`).
 - **Verified Revision-Specific Pin & Bus Mapping:**
   - **HomeButton V1 (No PSRAM):**
@@ -25,7 +28,7 @@ Follow the full system specification in @docs/homebutton_studio_whitepaper.md (v
 - **V1 SRAM Budget:** Keep active per-page icon + canvas SRAM usage under `80 KB` on V1. Load only the active page's icons from LittleFS on V1; preload all cached icons into PSRAM on V2.
 
 ## 2. Architecture, Typography & Protocol Standards
-- **Dual-Core FreeRTOS Split (ESP32-S3):** Pin I2C polling (`10 ms`), Wi-Fi, and WebSocket (`:28098`) to **Core 0**. Pin LVGL 9 rendering, shared DMA SPI flushing, and LittleFS access to **Core 1**. Never invoke LVGL APIs directly from Core 0 network tasks—use a FreeRTOS UI queue.
+- **Dual-Core FreeRTOS Split (ESP32-S3):** Pin I2C polling (`10 ms`), Wi-Fi, and WebSocket to **Core 0**. Pin LVGL 9 rendering, shared DMA SPI flushing, and LittleFS access to **Core 1**. Never invoke LVGL APIs directly from Core 0 network tasks—use a FreeRTOS UI queue.
 - **Zero-Lag Gesture State Machine:** Only wait for a `250 ms` double-tap window on button release if `"double"` is bound on that button in either `active_page.buttons` or `global.buttons`; otherwise emit `"short"` immediately on release.
 - **Unified Layer Resolution:** `global` and `pages[]` must share identical schema keys (`main`, `bars`, `buttons`, `leds`):
   - `main.widgets`: Additive (`global` renders on `lv_layer_top()`).
@@ -36,8 +39,8 @@ Follow the full system specification in @docs/homebutton_studio_whitepaper.md (v
   - `montserrat` (bpp 8): sizes `14`, `16`, `18`, `24`, `28` (glyph range `0x20-0x7E,0xB0,0x20AC` for `°` and `€`).
   - `7segment` (bpp 4): sizes `24`, `64`.
 - **Binary Asset Frames (`OBIC`):** Pack binary WebSocket frames (`opcode 0x02`) with the 41-byte `OBIC` header (`4B` `"OBIC"`, `32B` null-padded `asset_id`, `uint16` width, `uint16` height, `uint8` format `0x01=A8` / `0x02=RGB565`).
-- **Media Player Widget:** Stream album art server-side from the Add-on (`entity_picture` resized via Pillow to `120x120` byte-swapped `RGB565`) as `OBIC` frames (`asset_id: "media_cover_active"`) over `:28098/ws`—never perform direct HTTPS image fetches on the ESP32.
-- **Add-on Dual-Port Split:** Port `28099` serves Ingress UI/API exclusively to `172.30.32.2` (built with `base: "./"`). Port `28098` serves authenticated (`ws_token`) device WebSockets and OTA firmware binaries over LAN.
+- **Media Player Widget:** Album art comes from the server as an `OBIC` frame (`120x120` byte-swapped `RGB565`, `asset_id: "media_cover_active"`)—never perform direct HTTPS image fetches on the ESP32. The integration does not send album art yet.
+- **Server Endpoints:** The integration serves the device WebSocket (`/api/buttonplus_panel/ws`, authenticated with MAC and `ws_token`) and firmware images (`/api/buttonplus_panel/firmware/…`) on Home Assistant's own address, without a port of its own. Never log or commit a `ws_token`.
 
 ## 3. Build & Verification Workflow
 - **Isolated Kconfig Builds:** Keep `Kconfig.projbuild` inside `firmware/main/` (never at `firmware/` root) and always pass `-D SDKCONFIG="build_v1/sdkconfig"` or `-D SDKCONFIG="build_v2/sdkconfig"` to `idf.py` so V1 and V2 configs never overwrite each other.

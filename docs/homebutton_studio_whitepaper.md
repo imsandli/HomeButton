@@ -1,16 +1,18 @@
 ---
-title: "HomeButton & HomeButton Studio: Architectural White Paper & System Specification"
+title: "HomeButton: Architectural White Paper & System Specification"
 project: "HomeButton"
-addon: "HomeButton Studio"
-version: "1.2.0"
+server: "Home Assistant integration buttonplus_panel"
+version: "1.3.0"
 status: "Verified V2 Hardware Pinout + Typography + Media Player Spec"
 target_hardware:
   - "HomeButton V1 (ESP32-S3, No PSRAM, SPI CLK=36/MOSI=35/DC=37, MCP I2C=47/48)"
   - "HomeButton V2 (ESP32-S3, Octal PSRAM, SPI CLK=6/MOSI=5/DC=7, MCP I2C=1/2)"
-target_platform: "Home Assistant OS / Supervised Add-on (Proxmox VM or Standalone Docker)"
+target_platform: "Home Assistant (custom integration, any installation type)"
 ---
 
-# HomeButton & HomeButton Studio: Architectural White Paper & System Specification
+# HomeButton: Architectural White Paper & System Specification
+
+This is upstream's specification, adapted to this fork. The server here is the Home Assistant integration `buttonplus_panel`. Upstream's HomeButton Studio add-on is not part of the fork; the file keeps its name so that upstream's changes still merge.
 
 ## 1. Executive Problem Statement & Design Goals
 
@@ -19,7 +21,7 @@ ESPHome provides rapid initial bring-up for ESP32 hardware, but using it as a ri
 **HomeButton** eliminates compile-and-flash iteration cycles by splitting the system into two decoupled tiers:
 
 1. **Static Hardware-Driver Firmware (ESP32-S3):** Flashed once per board revision (`homebutton-v1.bin` or `homebutton-v2.bin`). It auto-discovers attached bar modules at boot, manages shared SPI/I2C bus arbitration, renders hardware-accelerated LVGL 9 primitives, caches assets in LittleFS flash, and handles local tactile feedback.
-2. **Dynamic UI Orchestrator & Visual Configurator (`HomeButton Studio` Home Assistant Add-on):** Runs inside Home Assistant. It mirrors Home Assistant entity states in RAM, executes sandboxed Python scripts for complex graphs and custom canvas drawings, rasterizes icons and **live media player album art** on demand, and hosts a browser-based visual editor via Home Assistant Ingress.
+2. **Server (Home Assistant integration `buttonplus_panel`):** Runs inside Home Assistant. It reads the layout from a YAML file, renders the Home Assistant templates in it, sends the panel the layout and afterwards only the values that change, and rasterizes Material Design icons on demand. Key presses reach Home Assistant as events.
 
 ---
 
@@ -68,7 +70,7 @@ The panel opens one WebSocket to the server and uses it in both directions. Only
 ## 4. ESP32-S3 Firmware Architecture (ESP-IDF v5.x + LVGL 9)
 
 ### Dual-Core FreeRTOS Task Allocation
-* **Core 0:** `10 ms` MCP23008 button poller, Wi-Fi/LwIP, `esp_websocket_client` (`:28098`), STS35 (`60 s`), WS2812 RMT animations.
+* **Core 0:** `10 ms` MCP23008 button poller, Wi-Fi/LwIP, `esp_websocket_client`, STS35 (`60 s`), WS2812 RMT animations.
 * **Core 1:** `lv_timer_handler()`, 1-second RTC clock timer, FreeRTOS UI Patch Queue consumer, LittleFS (`/fs/config.json`, `/fs/icons/*.bin`).
 
 ### Embedded Typography (`font`, `size`, `color`)
@@ -92,7 +94,7 @@ Binary WebSocket frames (`opcode 0x02`) use a fixed 41-byte header:
 * `uint16` `width`, `uint16` `height`
 * `uint8` `format`: `0x01` = LVGL `A8` alpha mask (tintable with hex `color`), `0x02` = LVGL `RGB565` (full-color album art).
 
-For **Media Player album art**, the Add-on fetches the `entity_picture` URL (handling HTTPS Spotify URLs and local HA paths), resizes it via Pillow to `120×120` `RGB565`, and streams it as an `OBIC` frame with `asset_id: "media_cover_active"`—eliminating HTTPS/TLS overhead on the ESP32.
+For **Media Player album art**, the firmware shows an `RGB565` image of at most `120×120` (byte-swapped) that the server sends as an `OBIC` frame with `asset_id: "media_cover_active"`, so the ESP32 never fetches images itself. The integration does not send album art yet; it sends `A8` icons only.
 
 ### Typography-Enabled `stat_block` Schema
 ```json
@@ -109,7 +111,7 @@ For **Media Player album art**, the Add-on fetches the `entity_picture` URL (han
 ```
 
 ### `media_player` Widget Schema
-Supports state icon mapping (`playing`, `paused`, `idle`, `off`, `buffering`), live album art (`OBIC`), album/artist/title lines with custom `font`/`size`/`color`, and matching bar button bindings (`playpause`, `prev`, `next`, `volume_down`, `volume_up`, `power`):
+Supports state icon mapping (`playing`, `paused`, `idle`, `off`, `buffering`), live album art (`OBIC`), album/artist/title lines with custom `font`/`size`/`color`:
 
 ```json
 {
@@ -128,7 +130,7 @@ Supports state icon mapping (`playing`, `paused`, `idle`, `off`, `buffering`), l
 }
 ```
 
-*(Matching Add-on bar button action types: `"media_play_pause"`, `"media_next"`, `"media_prev"`, `"media_vol_up"`, `"media_vol_down"`, `"media_toggle"`.)*
+The keys have no media actions of their own: a Home Assistant automation reacts to the key event (section 6). With the integration, set `show_cover` to `false`.
 
 ### Canonical `ui.config` Envelope & Bar Rotation
 Both `global` and `pages[]` share `main`, `bars`, `buttons`, and `leds`:
@@ -139,12 +141,17 @@ Both `global` and `pages[]` share `main`, `bars`, `buttons`, and `leds`:
 
 ---
 
-## 6. Home Assistant Add-on ("HomeButton Studio")
+## 6. Server: Home Assistant Integration (`buttonplus_panel`)
 
-* **Port `28099`:** Ingress UI & REST API (restricted to `172.30.32.2`, Vite `base: "./"`).
-* **Port `28098`:** Authenticated LAN WebSocket (`/ws` with `ws_token`), HTTP OTA binaries (`/firmware/*.bin`), and mDNS (`_homebutton._tcp.local`).
-* **Media Cover Pipeline (`app/icons.py`):** Subscribes to `entity_picture` changes for configured `media_player` widgets, downloads the image asynchronously with `httpx`, center-crops/resizes to `cover_size × cover_size` (`120×120` max), converts to byte-swapped `RGB565`, and pushes an `OBIC` frame to any device viewing that page.
-* **Sandboxed Python Runner (`app/runner.py`):** Executes custom widget scripts (`elecgraph`, `battery`, `regen15min`, `pollen`) using `RestrictedPython` (`500 ms` timeout) and emits hash-diffed `ui.patch` frames.
+Installation, layout file, services and updates are described in [server/README.md](../server/README.md). In short:
+
+* **WebSocket:** `/api/buttonplus_panel/ws` on Home Assistant's own address, `ws://` or `wss://`. No Home Assistant login; the panel identifies itself with its MAC and `ws_token`. The address is provisioned over USB serial. Without one the firmware looks for `_homebutton._tcp.local` over mDNS, which the integration does not announce.
+* **Layout:** a YAML file with `global` and `pages[]` (section 5), plus `leds_dynamic` and `brightness_dynamic`. Templates are allowed there and on widgets and bars; elsewhere the layout is refused, because the panel cannot update those values.
+* **Sending:** every page goes separately (`ui.page_data`), then `ui.config` with the page list. The panel keeps the pages in flash and only the visible one in memory, and reports it with `ui.page_active`. Changed values of the visible page and of `global` follow as `ui.patch`, LEDs as `ui.leds`, brightness as `ui.brightness`.
+* **Key presses:** `btn.event` from the panel becomes the Home Assistant event `buttonplus_panel_button` (`panel`, `slot`, `gesture`, `page`). Paging (`page_prev`, `page_next`, `page_goto`) is done by the panel itself.
+* **Entities:** a sensor with the connection state and the health report, and an update entity for firmware releases.
+* **Firmware images:** `/api/buttonplus_panel/firmware/<name>/<sha256>.bin`; the panel checks the SHA-256.
+* **Icons:** rasterized from Home Assistant's own Material Design Icons (`mdi_<name>_<size>`) and cached on the panel.
 
 ---
 

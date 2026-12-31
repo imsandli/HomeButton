@@ -3,7 +3,7 @@
 Follow the full system specification in @docs/homebutton_studio_whitepaper.md (v1.2) as the single source of truth for hardware pins, protocols, schemas, and architecture.
 
 ## 1. Non-Negotiable Hardware & Naming Invariants
-- **Project Naming:** Never reference "Button+" or "buttonplus" anywhere in code, comments, MQTT topics, mDNS services, or UI text. Always use `HomeButton`, `homebutton`, and `HomeButton Studio`.
+- **Project Naming:** Never reference "Button+" or "buttonplus" anywhere in code, comments, mDNS services, or UI text. Always use `HomeButton`, `homebutton`, and `HomeButton Studio`.
 - **No Runtime GPIO37 Probing:** Never probe or toggle `GPIO37` at runtime. Toggling `GPIO37` on an Octal-PSRAM V2 board corrupts the PSRAM bus. Board variants (`V1` vs `V2`) must be selected strictly via compile-time Kconfig profiles (`sdkconfig.defaults.v1` and `sdkconfig.defaults.v2`).
 - **Verified Revision-Specific Pin & Bus Mapping:**
   - **HomeButton V1 (No PSRAM):**
@@ -25,7 +25,7 @@ Follow the full system specification in @docs/homebutton_studio_whitepaper.md (v
 - **V1 SRAM Budget:** Keep active per-page icon + canvas SRAM usage under `80 KB` on V1. Load only the active page's icons from LittleFS on V1; preload all cached icons into PSRAM on V2.
 
 ## 2. Architecture, Typography & Protocol Standards
-- **Dual-Core FreeRTOS Split (ESP32-S3):** Pin I2C polling (`10 ms`), Wi-Fi, WebSocket (`:28098`), and `esp-mqtt` to **Core 0**. Pin LVGL 9 rendering, shared DMA SPI flushing, and LittleFS access to **Core 1**. Never invoke LVGL APIs directly from Core 0 network tasks—use a FreeRTOS UI queue.
+- **Dual-Core FreeRTOS Split (ESP32-S3):** Pin I2C polling (`10 ms`), Wi-Fi, and WebSocket (`:28098`) to **Core 0**. Pin LVGL 9 rendering, shared DMA SPI flushing, and LittleFS access to **Core 1**. Never invoke LVGL APIs directly from Core 0 network tasks—use a FreeRTOS UI queue.
 - **Zero-Lag Gesture State Machine:** Only wait for a `250 ms` double-tap window on button release if `"double"` is bound on that button in either `active_page.buttons` or `global.buttons`; otherwise emit `"short"` immediately on release.
 - **Unified Layer Resolution:** `global` and `pages[]` must share identical schema keys (`main`, `bars`, `buttons`, `leds`):
   - `main.widgets`: Additive (`global` renders on `lv_layer_top()`).

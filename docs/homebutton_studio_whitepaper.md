@@ -19,7 +19,7 @@ ESPHome provides rapid initial bring-up for ESP32 hardware, but using it as a ri
 **HomeButton** eliminates compile-and-flash iteration cycles by splitting the system into two decoupled tiers:
 
 1. **Static Hardware-Driver Firmware (ESP32-S3):** Flashed once per board revision (`homebutton-v1.bin` or `homebutton-v2.bin`). It auto-discovers attached bar modules at boot, manages shared SPI/I2C bus arbitration, renders hardware-accelerated LVGL 9 primitives, caches assets in LittleFS flash, and handles local tactile feedback.
-2. **Dynamic UI Orchestrator & Visual Configurator (`HomeButton Studio` Home Assistant Add-on):** Runs inside Home Assistant. It mirrors Home Assistant entity states in RAM, executes sandboxed Python scripts for complex graphs and custom canvas drawings, rasterizes icons and **live media player album art** on demand, bridges native entities via MQTT Discovery, and hosts a browser-based visual editor via Home Assistant Ingress.
+2. **Dynamic UI Orchestrator & Visual Configurator (`HomeButton Studio` Home Assistant Add-on):** Runs inside Home Assistant. It mirrors Home Assistant entity states in RAM, executes sandboxed Python scripts for complex graphs and custom canvas drawings, rasterizes icons and **live media player album art** on demand, and hosts a browser-based visual editor via Home Assistant Ingress.
 
 ---
 
@@ -52,26 +52,23 @@ Each MCP23008 uses `Pin 5` (`0x20`) = Main/Left CS, `Pin 1` (`0x02`) = Right CS,
 ## 3. System Topology & Asymmetric Communication
 
 ```text
-┌──────────────────┐   MQTT (QoS 1, LWT, Button Events, STS35)   ┌───────────────────────┐
-│                  │ ──────────────────────────────────────────▶ │   Mosquitto Broker    │
-│ HomeButton ESP32 │                                             │  (HA MQTT Discovery)  │
-│   (V1 or V2)     │ ◀───────── LAN WebSocket (:28098) ────────┐ └───────────┬───────────┘
-│                  │   (ui.config, ui.patch, OBIC icons/cover) │             │
-└──────────────────┘                                           │     Supervisor WS &     │
-                                                               │     MQTT Subscription   │
-                                                               │             ▼           │
-                                                               │ ┌───────────────────────┐
-                                                               └─│ HomeButton Studio     │
-                                                                 │ (Ingress UI :28099)   │
-                                                                 └───────────────────────┘
+┌────────────────────┐                                              ┌─────────────────────┐
+│                    │    btn.event, device.health, screenshots     │                     │
+│  HomeButton ESP32  │ ───────────────────────────────────────────▶ │        Server       │
+│     (V1 or V2)     │         WebSocket (ws:// or wss://)          │  in Home Assistant  │
+│                    │ ◀─────────────────────────────────────────── │                     │
+│                    │   ui.config, ui.patch, ui.leds, OBIC icons   │                     │
+└────────────────────┘                                              └─────────────────────┘
 ```
+
+The panel opens one WebSocket to the server and uses it in both directions. Only a firmware image is downloaded separately, over HTTP or HTTPS. The firmware has no MQTT client.
 
 ---
 
 ## 4. ESP32-S3 Firmware Architecture (ESP-IDF v5.x + LVGL 9)
 
 ### Dual-Core FreeRTOS Task Allocation
-* **Core 0:** `10 ms` MCP23008 button poller, Wi-Fi/LwIP, `esp_websocket_client` (`:28098`), `esp-mqtt`, STS35 (`60 s`), WS2812 RMT animations.
+* **Core 0:** `10 ms` MCP23008 button poller, Wi-Fi/LwIP, `esp_websocket_client` (`:28098`), STS35 (`60 s`), WS2812 RMT animations.
 * **Core 1:** `lv_timer_handler()`, 1-second RTC clock timer, FreeRTOS UI Patch Queue consumer, LittleFS (`/fs/config.json`, `/fs/icons/*.bin`).
 
 ### Embedded Typography (`font`, `size`, `color`)
